@@ -32,7 +32,7 @@ def test_burnside_unique_counts():
     assert D4_LUT.shape == (19683,) and D4Z2_LUT.shape == (19683,)
 
 
-def _d4_transformed(kernels):
+def _d4_transforms(kernels):
     outs = []
     for base in (kernels, np.flip(kernels, axis=2)):
         for k in range(4):
