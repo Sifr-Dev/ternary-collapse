@@ -1,0 +1,8 @@
+[dataset]
+name = "fmnist"
+num_classes = 10
+in_channels = 1
+input_dim = 784
+image_size = 28
+mean = [0.2860]
+std = [0.3530]

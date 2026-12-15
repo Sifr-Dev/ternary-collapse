@@ -1,0 +1,29 @@
+[model]
+family = "vgg11"
+width_mult = 1.0
+init_mode = "kaiming"
+norm = "bn"
+dropout = 0.2
+quant = "b158"
+quant_first_last = true
+scale_mode = "absmean"
+hysteresis = 0.0
+pre_quant_norm = false
+
+[optimizer]
+name = "sgd"
+lr = 0.05
+momentum = 0.9
+nesterov = true
+weight_decay = 0.0005
+warmup_epochs = 5
+scheduler = "cosine"
+
+[train]
+batch_size = 128
+label_smoothing = 0.1
+epochs = 80
+
+[data]
+augment = true
+normalize = true

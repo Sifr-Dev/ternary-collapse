@@ -1,0 +1,10 @@
+.venv/
+data/
+results/**/checkpoints/*.pt
+results/smoke/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+deliverables/ta_submission/figures/*.pdf

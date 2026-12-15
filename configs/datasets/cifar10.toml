@@ -1,0 +1,8 @@
+[dataset]
+name = "cifar10"
+num_classes = 10
+in_channels = 3
+input_dim = 3072
+image_size = 32
+mean = [0.4914, 0.4822, 0.4465]
+std = [0.2470, 0.2516, 0.2616]

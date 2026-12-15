@@ -1,0 +1,28 @@
+[model]
+family = "mlp"
+init_mode = "kaiming"
+norm = "bn"
+dropout = 0.3
+quant = "none"
+quant_first_last = true
+scale_mode = "absmean"
+hysteresis = 0.0
+pre_quant_norm = false
+
+[optimizer]
+name = "adamw"
+lr = 0.001
+momentum = 0.0
+nesterov = false
+weight_decay = 0.01
+warmup_epochs = 5
+scheduler = "cosine"
+
+[train]
+batch_size = 128
+label_smoothing = 0.0
+epochs = 60
+
+[data]
+augment = false
+normalize = true
