@@ -16,7 +16,7 @@ def test_ste_gradients_all_scale_modes():
         assert g is not None
         assert torch.isfinite(g).all()
         assert g.abs().sum().item() > 0
-        q, gamma = lin.get_quantized_weight()
+        q, _gamma = lin.get_quantized_weight()
         assert q.dtype == torch.int8
         assert set(q.reshape(-1).unique().tolist()) <= {-1, 0, 1}
 
@@ -30,7 +30,7 @@ def test_per_channel_conv_gradients():
     assert conv.weight.grad is not None
     assert torch.isfinite(conv.weight.grad).all()
     assert conv.weight.grad.abs().sum().item() > 0
-    q, gamma = conv.get_quantized_weight()
+    _q, gamma = conv.get_quantized_weight()
     assert gamma.shape == (6, 1, 1, 1)
 
 

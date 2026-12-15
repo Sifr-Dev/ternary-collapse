@@ -135,7 +135,6 @@ def compute_layer_metrics(Q) -> dict:
     _, c_d4z2 = np.unique(d4z2_ids, return_counts=True)
 
     vals = arr.astype(np.int64).reshape(-1)
-    n = max(int(vals.size), 1)
     zero_frac = float(np.mean(vals == 0)) if vals.size else 0.0
     pos_frac = float(np.mean(vals == 1)) if vals.size else 0.0
     neg_frac = float(np.mean(vals == -1)) if vals.size else 0.0
@@ -146,9 +145,9 @@ def compute_layer_metrics(Q) -> dict:
 
     return {
         "total_slices": total,
-        "unique_raw": int(len(uniq)),
-        "unique_d4": int(len(np.unique(d4_ids))),
-        "unique_d4z2": int(len(np.unique(d4z2_ids))),
+        "unique_raw": len(uniq),
+        "unique_d4": len(np.unique(d4_ids)),
+        "unique_d4z2": len(np.unique(d4z2_ids)),
         "zero_frac": zero_frac,
         "pos_frac": pos_frac,
         "neg_frac": neg_frac,

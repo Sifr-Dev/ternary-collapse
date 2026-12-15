@@ -4,16 +4,18 @@
 import argparse
 import json
 import math
+import os
 import subprocess
 import time
 from pathlib import Path
 
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
 import torch
-import torch.nn as nn
+from torch import nn
 
 from ..models.mlp import MLP4L
 from ..models.vgg import VGG11
-from ..quant.layers import BitConv2d, BitLinear
 from ..telemetry.dictionary import compute_layer_metrics
 from ..telemetry.dynamics import DynamicsTracker, find_quant_layers, threshold_gradient_snr
 from ..telemetry.geometry import confusion_matrix, effective_rank, expected_calibration_error
@@ -72,6 +74,7 @@ def build_model(model_cfg: dict, ds_cfg: dict):
             in_channels=int(ds_cfg.get("in_channels", 3)),
             num_classes=int(ds_cfg.get("num_classes", 10)),
             width_mult=float(model_cfg.get("width_mult", 1.0)),
+            image_size=int(ds_cfg.get("image_size", 32)),
             **common,
         )
     raise ValueError(f"unknown model family {family!r}")
@@ -171,6 +174,8 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
 
     train_loader, val_loader = get_dataloaders(dataset_name, ds_cfg, batch_size, augment, normalize)
     model = build_model(model_cfg, ds_cfg).to(device)
+    if family == "vgg11":
+        model = model.to(memory_format=torch.channels_last)
     optimizer = build_optimizer(model, opt_cfg)
     scheduler = make_scheduler(optimizer, opt_cfg, epochs)
     label_smoothing = float(train_cfg.get("label_smoothing", opt_cfg.get("label_smoothing", 0.0)))
@@ -224,7 +229,7 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
         for x, y in train_loader:
             if max_train_batches is not None and step_idx >= max_train_batches:
                 break
-            x = x.to(device, non_blocking=True)
+            x = (x.to(device, non_blocking=True, memory_format=torch.channels_last) if family == "vgg11" else x.to(device, non_blocking=True))
             y = y.to(device, non_blocking=True)
             logits = model(x)
             loss = criterion(logits, y)
@@ -254,7 +259,7 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
             for x, y in val_loader:
                 if max_val_batches is not None and vi >= max_val_batches:
                     break
-                x = x.to(device, non_blocking=True)
+                x = (x.to(device, non_blocking=True, memory_format=torch.channels_last) if family == "vgg11" else x.to(device, non_blocking=True))
                 y = y.to(device, non_blocking=True)
                 logits = model(x)
                 val_loss_sum += float(criterion(logits, y).item()) * y.size(0)
@@ -309,7 +314,7 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
     all_logits, all_targets, all_feats = [], [], []
     with torch.no_grad():
         for x, y in val_loader:
-            x = x.to(device, non_blocking=True)
+            x = (x.to(device, non_blocking=True, memory_format=torch.channels_last) if family == "vgg11" else x.to(device, non_blocking=True))
             _logits, feats = model(x, return_features=True)
             all_logits.append(_logits.cpu())
             all_targets.append(y.cpu())

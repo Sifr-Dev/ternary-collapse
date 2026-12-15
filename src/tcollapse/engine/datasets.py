@@ -1,7 +1,6 @@
 # Dataset construction: CIFAR-10 / Fashion-MNIST with optional channel
 # standardization and dataset-specific augmentation. Official test split
 # is used as validation (10k images), standard for this coursework setup.
-from pathlib import Path
 
 import torch
 from torchvision import datasets, transforms

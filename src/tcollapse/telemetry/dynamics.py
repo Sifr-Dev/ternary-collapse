@@ -110,7 +110,7 @@ def threshold_gradient_snr(model, data_loader, device, criterion, n_batches=8) -
             if bi >= n_batches:
                 break
             model.zero_grad(set_to_none=True)
-            x = x.to(device, non_blocking=True)
+            x = x.to(device, non_blocking=True, memory_format=torch.channels_last) if x.dim() == 4 else x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
             logits = model(x)
             loss = criterion(logits, y)

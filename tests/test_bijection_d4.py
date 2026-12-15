@@ -1,12 +1,12 @@
 import numpy as np
 
 from tcollapse.telemetry.dictionary import (
-    D4Z2_LUT,
     D4_LUT,
+    D4Z2_LUT,
     N_IDS,
     decode_kernel_ids,
-    encode_kernels_3x3,
     encode_flat9,
+    encode_kernels_3x3,
 )
 
 

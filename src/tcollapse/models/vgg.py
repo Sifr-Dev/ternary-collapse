@@ -1,7 +1,6 @@
 # CIFAR-adapted VGG-11: channels [64,M,128,M,256,256,M,512,512,M,512,512,M]
 # (width_mult scalable) -> AdaptiveAvgPool2d(1x1) -> 512 -> 512 -> 10.
-import torch
-import torch.nn as nn
+from torch import nn
 
 from ..quant.layers import BitConv2d, BitLinear, RMSNorm1d
 from .mlp import _apply_kaiming
@@ -13,6 +12,7 @@ class VGG11(nn.Module):
         in_channels: int = 3,
         num_classes: int = 10,
         width_mult: float = 1.0,
+        image_size: int = 32,
         init_mode: str = "default",
         norm: str = "none",
         dropout: float = 0.0,
@@ -28,9 +28,16 @@ class VGG11(nn.Module):
         features = []
         cin = int(in_channels)
         conv_idx = 0
+        spatial = int(image_size)
         for item in cfg:
             if item == "M":
-                features.append(nn.MaxPool2d(kernel_size=2, stride=2))
+                # 5 pools halve 32->1 exactly on CIFAR-10; on 28x28 FMNIST the
+                # last pool would collapse 1x1->0x0, so it becomes identity.
+                if spatial >= 2:
+                    features.append(nn.MaxPool2d(kernel_size=2, stride=2))
+                    spatial //= 2
+                else:
+                    features.append(nn.Identity())
             else:
                 cout = int(item * float(width_mult))
                 # quantize conv unless it is the stem and quant_first_last is False

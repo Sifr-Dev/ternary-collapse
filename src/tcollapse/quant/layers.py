@@ -2,8 +2,8 @@
 # optional hysteresis dead-zone (non-trainable int8 prev_q buffer), and
 # optional pre-quantization RMSNorm. Also RMSNorm1d / RMSNorm2d.
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 from .ops import EPS, compute_gamma, quantize_weight, standard_quantize_int
 

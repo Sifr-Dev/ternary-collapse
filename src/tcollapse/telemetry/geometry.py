@@ -1,6 +1,5 @@
 # Geometric / calibration telemetry on validation features and logits.
 import numpy as np
-import torch
 
 
 def _to_numpy(x):

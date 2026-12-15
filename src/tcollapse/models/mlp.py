@@ -1,7 +1,6 @@
 # MLP4L: Flatten -> 1024 -> 1024 -> 512 -> 10 with configurable
 # init / norm / dropout / 1.58-bit quantization toggles.
-import torch
-import torch.nn as nn
+from torch import nn
 
 from ..quant.layers import BitLinear, RMSNorm1d
 
@@ -37,7 +36,6 @@ class MLP4L(nn.Module):
         self.quant = quant
         self.norm_mode = norm
         dims = [int(input_dim), *hidden_dims]
-        layers = []
         self.hidden_blocks = nn.ModuleList()
         n_hidden = len(hidden_dims)
         for i in range(n_hidden):
