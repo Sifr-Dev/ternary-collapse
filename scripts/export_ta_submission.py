@@ -194,7 +194,7 @@ def fig_ternary_preview(data):
     axc.set_title(f"(c) Top-16 motifs, largest v7 layer\n({big_name}, M={layers[big_name].get('total_slices')})", fontsize=10)
     if motifs:
         kernels = decode_kernel_ids([m[0] for m in motifs])
-        grid = np.full((12, 12), np.nan)
+        grid = np.full((15, 15), np.nan)
         for idx, k in enumerate(kernels):
             r0, c0 = (idx // 4) * 4, (idx % 4) * 4
             grid[r0:r0 + 3, c0:c0 + 3] = k
