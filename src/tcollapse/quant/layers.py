@@ -29,9 +29,9 @@ class RMSNorm2d(nn.Module):
         self.weight = nn.Parameter(torch.ones(channels))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Channel-wise RMS normalization over dim=1 statistics per (n, c):
-        # RMS taken over spatial dims, scale broadcast per channel.
-        rms = torch.sqrt(torch.mean(x * x, dim=(2, 3), keepdim=True) + self.eps)
+        # Channel-wise RMS normalization over dim=1: RMS reduced over the
+        # channel axis for each (n, h, w) location, per-channel scale after.
+        rms = torch.sqrt(torch.mean(x * x, dim=1, keepdim=True) + self.eps)
         return (x / rms) * self.weight.view(1, -1, 1, 1)
 
 

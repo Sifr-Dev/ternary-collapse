@@ -91,3 +91,23 @@ def test_hysteresis_layer_train_mutates_and_get_quantized_is_pure():
         lin.weight.mul_(-3.0)
     _ = lin(x)
     assert bool(lin._prev_q_initialized.item()) is True
+
+
+def test_rmsnorm2d_reduces_over_channel_dim():
+    # Spec: RMSNorm2d = channel-wise RMS normalization over dim=1, i.e. the
+    # RMS at each (n,h,w) location is taken across channels. (Regression:
+    # a per-channel spatial-RMS variant collapsed VGG v7 on Fashion-MNIST.)
+    from tcollapse.quant.layers import RMSNorm2d
+
+    norm = RMSNorm2d(4, eps=0.0)
+    with torch.no_grad():
+        norm.weight.fill_(1.0)
+    x = torch.tensor([[[[3.0]], [[4.0]], [[0.0]], [[0.0]]]])  # (1,4,1,1)
+    y = norm(x)
+    rms = y.pow(2).mean(dim=1).sqrt()
+    assert torch.allclose(rms, torch.ones_like(rms), atol=1e-6)
+    # spatial pattern preserved up to the per-location channel scale
+    x2 = torch.randn(2, 4, 5, 5)
+    y2 = norm(x2)
+    rms2 = y2.pow(2).mean(dim=1, keepdim=True).sqrt()
+    assert torch.allclose(rms2, torch.ones_like(rms2), atol=1e-5)

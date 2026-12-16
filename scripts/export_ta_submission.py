@@ -263,8 +263,8 @@ def md_quant_table(data):
 def build_report(data):
     def acc(ds, fam, run):
         return data[(ds, fam, run)]["summary"]["best_val_acc"]
-    def delta_pp(ds, fam, r1, r2):
-        return (acc(ds, fam, r2) - acc(ds, fam, r1)) * 100
+    def delta_pp(ds, fam, r1, r2, fam2=None):
+        return (acc(ds, fam2 or fam, r2) - acc(ds, fam, r1)) * 100
     parts = []
     parts.append("# Ternary Collapse — Week 1 Ablation Report (Tasks 1 & 2)\n")
     parts.append(
@@ -291,9 +291,9 @@ def build_report(data):
     parts.append("## Head-to-head: dense MLP vs convolutional VGG-11\n")
     for ds in DATASETS:
         parts.append(
-            f"- {ds}: FP32 peak VGG-11 minus MLP = {delta_pp(ds,'mlp','m5_aug_smooth_fp32_peak','v5_aug_smooth_fp32_peak'):+.2f} pp "
+            f"- {ds}: FP32 peak VGG-11 minus MLP = {delta_pp(ds,'mlp','m5_aug_smooth_fp32_peak','v5_aug_smooth_fp32_peak',fam2='vgg11'):+.2f} pp "
             f"(VGG {acc(ds,'vgg11','v5_aug_smooth_fp32_peak'):.4f} vs MLP {acc(ds,'mlp','m5_aug_smooth_fp32_peak'):.4f}); "
-            f"baseline gap = {delta_pp(ds,'mlp','m0_baseline','v0_baseline'):+.2f} pp. Convolutional weight sharing and hierarchical features "
+            f"baseline gap = {delta_pp(ds,'mlp','m0_baseline','v0_baseline',fam2='vgg11'):+.2f} pp. Convolutional weight sharing and hierarchical features "
             "scale far better with depth/regularization than a fully-connected stack on image structure, while the MLP remains competitive on the simpler Fashion-MNIST geometry.\n")
     parts.append("## Weight compression vs accuracy\n")
     for ds in DATASETS:
