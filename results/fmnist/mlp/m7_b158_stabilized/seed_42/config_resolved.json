@@ -1,0 +1,56 @@
+{
+  "config": {
+    "model": {
+      "family": "mlp",
+      "init_mode": "kaiming",
+      "norm": "bn",
+      "dropout": 0.15,
+      "quant": "b158",
+      "quant_first_last": false,
+      "scale_mode": "absmean",
+      "hysteresis": 0.03,
+      "pre_quant_norm": true
+    },
+    "optimizer": {
+      "name": "adamw",
+      "lr": 0.002,
+      "momentum": 0.0,
+      "nesterov": false,
+      "weight_decay": 0.0001,
+      "warmup_epochs": 5,
+      "scheduler": "cosine"
+    },
+    "train": {
+      "batch_size": 128,
+      "label_smoothing": 0.1,
+      "epochs": 60
+    },
+    "data": {
+      "augment": true,
+      "normalize": true
+    }
+  },
+  "dataset_config": {
+    "name": "fmnist",
+    "num_classes": 10,
+    "in_channels": 1,
+    "input_dim": 784,
+    "image_size": 28,
+    "mean": [
+      0.286
+    ],
+    "std": [
+      0.353
+    ]
+  },
+  "dataset": "fmnist",
+  "family": "mlp",
+  "run_id": "m7_b158_stabilized",
+  "seed": 42,
+  "smoke": false,
+  "epochs": 35,
+  "git_sha": "08817dbdc089e46ef8c51e952ed9c76c5f10e34e",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "torch_version": "2.6.0+cu124",
+  "cuda_version": "12.4"
+}

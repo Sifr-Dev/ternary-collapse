@@ -1,0 +1,60 @@
+{
+  "config": {
+    "model": {
+      "family": "mlp",
+      "init_mode": "kaiming",
+      "norm": "bn",
+      "dropout": 0.3,
+      "quant": "b158",
+      "quant_first_last": true,
+      "scale_mode": "absmean",
+      "hysteresis": 0.0,
+      "pre_quant_norm": false
+    },
+    "optimizer": {
+      "name": "adamw",
+      "lr": 0.001,
+      "momentum": 0.0,
+      "nesterov": false,
+      "weight_decay": 0.01,
+      "warmup_epochs": 5,
+      "scheduler": "cosine"
+    },
+    "train": {
+      "batch_size": 128,
+      "label_smoothing": 0.1,
+      "epochs": 60
+    },
+    "data": {
+      "augment": true,
+      "normalize": true
+    }
+  },
+  "dataset_config": {
+    "name": "cifar10",
+    "num_classes": 10,
+    "in_channels": 3,
+    "input_dim": 3072,
+    "image_size": 32,
+    "mean": [
+      0.4914,
+      0.4822,
+      0.4465
+    ],
+    "std": [
+      0.247,
+      0.2516,
+      0.2616
+    ]
+  },
+  "dataset": "cifar10",
+  "family": "mlp",
+  "run_id": "m6_b158_naive",
+  "seed": 42,
+  "smoke": false,
+  "epochs": 60,
+  "git_sha": "08817dbdc089e46ef8c51e952ed9c76c5f10e34e",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "torch_version": "2.6.0+cu124",
+  "cuda_version": "12.4"
+}
