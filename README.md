@@ -1,7 +1,8 @@
 # ternary-collapse
 
 1.58-bit (`{-1, 0, +1}`) ternary quantization-aware training telemetry harness plus a
-controlled two-in-one ablation study: Task 1 (MLP) and Task 2 (VGG-11) on CIFAR-10 and
+controlled ablation study comparing unshared dense layers (MLP-4L, `BitLinear`) with
+spatially shared 3x3 ternary convolutions (VGG-11, `BitConv2d`) on CIFAR-10 and
 Fashion-MNIST, with exact `3^9` combinatorial filter-collapse telemetry against a
 matched-sparsity analytical null model.
 
@@ -15,7 +16,6 @@ uv run python -c "import torch; assert torch.cuda.is_available(), 'CUDA required
 uv run pytest -v
 uv run python scripts/run_sweep.py --suite week1_all --seed 42 --smoke
 uv run python scripts/run_sweep.py --suite week1_all --seed 42 --resume
-uv run python scripts/export_ta_submission.py
 ```
 
 Phase 2 paper release (CPU-only; reads the committed checkpoints/receipts):
@@ -136,25 +136,28 @@ zero undefined references/citations, and zero overfull hboxes. Every figure
 BibTeX entries are verified live against arXiv or the tech-report record
 (`paper/CITATIONS_AUDIT.md`).
 
-Reproducibility finding: the committed training-time telemetry for the
-STABILISED runs used the non-persistent hysteresis `prev_q` buffer, which is
-not saved in checkpoints. A reloaded checkpoint uses the deterministic standard
-quantiser, so the naive runs reproduce the committed telemetry exactly and the
-stabilised runs reproduce it to within a few patterns per layer (the dead-zone
-effect). Both numbers are reported side by side in `phase2_telemetry.json`.
+Reproducibility finding and fix: the committed training-time telemetry for the
+STABILISED runs used the hysteresis `prev_q` buffer, which was registered
+non-persistent in the code that produced the committed seed-42 checkpoints and
+so was not saved in them. A checkpoint reloaded from those runs uses the
+deterministic standard quantiser, so the naive runs reproduce the committed
+telemetry exactly and the stabilised runs reproduce it to within a few
+patterns per layer (the dead-zone effect). Both numbers are reported side by
+side in `phase2_telemetry.json`. The `prev_q` / `_prev_q_initialized` buffers
+are now registered persistent: any newly trained stabilised checkpoint
+reproduces its training-time quantised filters bit-for-bit on reload
+(proved by `tests/test_prev_q_persistence.py`; end-to-end check in
+`results/phase2_prevq_verification.log`). The upcoming multi-seed runs
+benefit from this fix.
 
 Gaps and human-review items are listed in `PHASE2_GAP_CHECKLIST.md`: the 36
 multi-seed GPU confirmation runs, the hysteresis-state caveat, and the absence
 of any packed-ternary kernel ("packing" in the code is a theoretical size
 estimate only, not a Triton/CUDA kernel).
 
-TA submission deliverables: `deliverables/ta_submission/` (executed notebooks, figures, `report.md`/`report.pdf`).
-
-
 Layout: `src/tcollapse/{quant,telemetry,models,engine,utils}`,
 `configs/{datasets,week1_mlp,week1_vgg}`,
-`scripts/{run_sweep,export_ta_submission,phase2_telemetry,make_paper_figures,run_multiseed}.py`,
+`scripts/{run_sweep,phase2_telemetry,make_paper_figures,run_multiseed}.py`,
 `results/<dataset>/<family>/<run_id>/seed_<seed>/`, `paper/` (manuscript, figures,
-tables, references, citations audit), `deliverables/ta_submission/`,
-`PHASE2_GAP_CHECKLIST.md`.
+tables, references, citations audit), `PHASE2_GAP_CHECKLIST.md`.
 **Clever name, serious science:** *ternary-collapse*: how low can weights go? 1.58 bits, and exactly which 3×3 filters survive.

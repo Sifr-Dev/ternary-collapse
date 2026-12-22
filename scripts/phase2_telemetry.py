@@ -86,7 +86,19 @@ def load_run(run_dir: str):
     with open(os.path.join(REPO, "configs", "datasets", f"{dataset_name}.toml"), "rb") as fh:
         ds_cfg = tomllib.load(fh)["dataset"]
     model = build_model(cfg["model"], ds_cfg)
-    model.load_state_dict(ck["state_dict"])
+    # Pre-fix checkpoints (the committed seed-42 runs) predate the persistent
+    # prev_q buffers: exactly the two per-layer buffer keys may be missing.
+    # Everything else must match exactly. When prev_q is absent the layer
+    # falls back to the deterministic standard quantizer (the documented
+    # parity path); post-fix checkpoints carry prev_q and reload reproduces
+    # the training-time quantized filters bit-for-bit.
+    missing, unexpected = model.load_state_dict(ck["state_dict"], strict=False)
+    bad_missing = [k for k in missing
+                   if not (k.endswith(".prev_q") or k.endswith("._prev_q_initialized"))]
+    if bad_missing:
+        raise SystemExit(f"{run_dir}: checkpoint missing unexpected keys: {bad_missing}")
+    if unexpected:
+        raise SystemExit(f"{run_dir}: checkpoint has unexpected keys: {unexpected}")
     model.eval()
     return model, ck, cfg, dataset_name
 
@@ -239,6 +251,11 @@ def analyze_run(run_dir: str, n_boot: int, n_param: int, seed_offset: int):
         "hysteresis": float(cfg["model"].get("hysteresis", 0.0)),
         "quant": cfg["model"].get("quant", "none"),
         "git_sha_trained": ck.get("config", {}).get("git_sha", saved.get("git_sha", "")),
+        # False for the committed seed-42 checkpoints (pre-fix): telemetry
+        # below then uses the standard quantizer on reload. True once runs
+        # are trained with the persistent prev_q buffers: reload is
+        # bit-for-bit the training-time quantization.
+        "checkpoint_has_prev_q": any(k.endswith(".prev_q") for k in ck["state_dict"]),
         "layers": layers_out,
     }
 

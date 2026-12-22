@@ -7,7 +7,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .ipynb_checkpoints/
-deliverables/ta_submission/figures/*.pdf
 
 # LaTeX build aux in paper/ (keep main.tex, references.bib, main.pdf,
 # figures/*.pdf, tables/*.tex, CITATIONS_AUDIT.md).

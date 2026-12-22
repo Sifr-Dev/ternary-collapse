@@ -32,7 +32,7 @@
 \newcommand{\receipt}[1]{\textcolor{red}{\scriptsize[receipt: #1]}}
 
 \title{Combinatorial Filter Collapse in 1.58-Bit Ternary Networks}
-\author{Mohamed Salahy}
+\author{Mohamed Abdullah Salahi\\[2pt] Kafrelsheikh University}
 \date{}
 
 \begin{document}
@@ -409,15 +409,16 @@ Raw occupancy therefore overstates the number of symmetry-distinct filters a
 layer actually uses, and the orbit counts are the more meaningful measure of
 pattern diversity for a $3\times3$ ternary vocabulary.
 
-\section{Reproducibility Findings}
+\section{Reproducibility Findings and the Persistence Fix}
 \label{sec:repro}
 
 Recomputing the telemetry from the saved checkpoints surfaces a subtlety about
 the committed receipts. The training-time telemetry for the \emph{stabilised}
 runs was produced from the hysteresis dead-zone buffer \texttt{prev\_q}, which
-is registered as a non-persistent buffer and is therefore \emph{not} saved in
-checkpoints. A reloaded checkpoint instead uses the deterministic standard
-quantiser (which is also what inference uses). Consequently
+in the code that produced the committed seed-42 checkpoints was registered as
+a \emph{non-persistent} buffer and therefore not saved in checkpoints; a
+checkpoint reloaded from those runs falls back to the deterministic standard
+quantiser. Consequently
 (\texttt{scripts/phase2\_telemetry.py}, parity block per layer):
 \begin{itemize}
   \item the \textbf{naive} runs (hysteresis $=0$) reproduce the committed
@@ -428,11 +429,29 @@ quantiser (which is also what inference uses). Consequently
   by 32 of $\approx$4920; the largest observed difference is 157), the
   hysteresis dead-zone effect.
 \end{itemize}
-Both the committed and the recomputed numbers are reported side by side in
-\path{results/phase2_telemetry.json}. For a fully reproducible artifact the
-recomputed (standard-quantiser) numbers are the ones a reader can regenerate
-from the checkpoints alone. Checkpoints are gitignored by design; they are
-regenerable by retraining (the week-1 sweep or \path{scripts/run_multiseed.py}).
+The existing single-seed checkpoints predate the fix below, so both the
+committed (training-time) and the reloaded (standard-quantiser) numbers are
+reported side by side in \path{results/phase2_telemetry.json}.
+
+\paragraph{Persistence fix (landed).}
+The \texttt{prev\_q} and \texttt{\_prev\_q\_initialized} buffers are now
+registered as persistent, so they are part of \texttt{state\_dict} and survive
+a checkpoint round-trip: any newly trained stabilised checkpoint reproduces
+its training-time quantised filters bit-for-bit on reload. A dedicated pytest
+suite (\texttt{tests/test\_prev\_q\_persistence.py}) proves that saving and
+reloading a stabilised layer preserves \texttt{prev\_q}, that
+\texttt{get\_quantized\_weight()} is bit-identical and \texttt{prev\_q}-driven
+(not a recomputation from $W$), that filter occupancy ($3^9$ unique counts, D4
+orbits, entropy) is identical, and that eval-mode forward outputs are
+identical. An end-to-end check on \path{scripts/run_multiseed.py} smoke
+checkpoints: all seven stabilised VGG-11 layers serve the persisted
+\texttt{prev\_q} bit-for-bit and all seven differ from a standard-quantiser
+recomputation (\path{results/phase2_prevq_verification.log}). Pre-fix
+checkpoints remain loadable: \path{scripts/phase2_telemetry.py} tolerates
+exactly the two per-layer buffer keys missing and falls back to the standard
+quantiser (the parity path above). Checkpoints are gitignored by design; they
+are regenerable by retraining (the week-1 sweep or
+\path{scripts/run_multiseed.py}).
 
 \paragraph{Negative result and debugging.}
 An earlier VGG stabilised run collapsed on Fashion-MNIST (validation accuracy
@@ -453,10 +472,12 @@ sensitive to.
   (6 headline runs $\times$ 2 datasets $\times$ seeds 0,1,2) are specified and
   scripted (\texttt{scripts/run\_multiseed.py}) but not run here. See
   \texttt{PHASE2\_GAP\_CHECKLIST.md}.
-  \item \textbf{Hysteresis state is not persisted.} The stabilised runs'
-  committed telemetry is not bit-reproducible from checkpoints (Section
-  \ref{sec:repro}); the reproducible standard-quantiser numbers differ by a few
-  patterns per layer.
+  \item \textbf{Hysteresis state was not persisted in the committed
+  checkpoints.} The committed seed-42 stabilised telemetry is not
+  bit-reproducible from checkpoints; both the training-time and the reloaded
+  (standard-quantiser) values are reported (Section~\ref{sec:repro}). The
+  persistence fix has landed: newly trained stabilised checkpoints reproduce
+  the training-time quantised filters bit-for-bit on reload.
   \item \textbf{Dense-layer slices are a fallback.} For \texttt{BitLinear}
   there is no native $3\times3$ filter, so weights are chunked into consecutive
   nines. The dense collapse metric is comparable across runs but is not a
@@ -486,10 +507,11 @@ sensitive to.
   (\texttt{summary.json}, \texttt{metrics.jsonl}, \path{config_resolved.json},
   checkpoints gitignored); Phase 2 telemetry
   \path{results/phase2_telemetry.json} and \path{results/phase2_telemetry.csv}.
-  \item \textbf{Tests.} \texttt{uv run pytest} passes 15/15 ($3^9$ bijection,
+  \item \textbf{Tests.} \texttt{uv run pytest} passes 20/20 ($3^9$ bijection,
   Burnside counts, D4/D4Z2 orbit invariance, \texttt{encode\_flat9} kernel
-  parity, null model versus Monte-Carlo, STE gradients, hysteresis, RMSNorm2d
-  channel-axis regression).
+  parity, null model versus Monte-Carlo, STE gradients, hysteresis,
+  \texttt{prev\_q} checkpoint-persistence round-trips, RMSNorm2d channel-axis
+  regression).
   \item \textbf{Figures/tables.} All are generated by
   \texttt{scripts/make\_paper\_figures.py} from the receipts; none is hand-edited.
   \item \textbf{Citations.} Every entry in \texttt{references.bib} was verified
