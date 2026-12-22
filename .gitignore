@@ -8,3 +8,14 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 deliverables/ta_submission/figures/*.pdf
+
+# LaTeX build aux in paper/ (keep main.tex, references.bib, main.pdf,
+# figures/*.pdf, tables/*.tex, CITATIONS_AUDIT.md).
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.blg
+paper/*.bbl
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz

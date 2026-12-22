@@ -1,0 +1,506 @@
+% ternary-collapse: 1.58-bit Combinatorial Filter Collapse.
+%
+% Empirical numbers: no fabricated values. Every accuracy / telemetry /
+% p-value / effect-size number below is either (a) inside an auto-generated
+% table or figure under paper/tables and paper/figures (produced by
+% scripts/make_paper_figures.py from results/**/summary.json and
+% results/phase2_telemetry.csv), or (b) a headline value in the prose that is
+% marked with a "% receipt:" comment naming the exact source file. The Phase 2
+% collapse telemetry is recomputed directly from the saved checkpoints by
+% scripts/phase2_telemetry.py (deterministic standard quantizer); the parity
+% against the committed training-time telemetry is reported per layer.
+%
+% Single-seed study (seed 42). Multi-seed confirmation is the explicit gap in
+% PHASE2_GAP_CHECKLIST.md; this draft does not claim cross-seed significance.
+%
+% Compile: cd paper && latexmk -pdf main.tex  (or pdflatex + bibtex + pdflatex x2)
+
+\documentclass[11pt]{article}
+
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{url}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+% Allow TeX to stretch problem lines slightly instead of overflowing into the
+% margin; the reproducibility checklist uses \path{} so long file paths break.
+\emergencystretch=3em
+
+\newcommand{\receipt}[1]{\textcolor{red}{\scriptsize[receipt: #1]}}
+
+\title{Combinatorial Filter Collapse in 1.58-Bit Ternary Networks}
+\author{Mohamed Salahy}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Ternary weights in $\{-1,0,+1\}$ are usually justified by their memory and
+energy footprint, and the recent BitNet b1.58 line of work shows that whole
+language models can be trained at this precision. What is far less understood
+is what 1.58-bit quantization does to the \emph{combinatorial structure} of a
+convolutional or dense layer: which of the $3^9 = 19683$ possible $3\times3$
+ternary filter patterns a trained layer actually occupies, and whether that
+occupancy is concentrated (``collapsed'') relative to a sparsity-matched
+random null. We study this with an exact base-3 bijection from $3\times3$
+ternary filters to pattern ids, D4 and D4$\times\mathbb{Z}_2$ orbit canonicalisation,
+and a matched-sparsity i.i.d.\ null model, on a controlled two-family ablation
+(MLP-4L with \texttt{BitLinear}, VGG-11 with \texttt{BitConv2d}) over CIFAR-10
+and Fashion-MNIST. Two findings stand out. First, naive ternary quantisation
+produces strong, statistically significant filter collapse: the layer-mean
+collapse ratio (observed unique patterns over null expectation) is $0.90$ for
+an MLP and $0.88$ for VGG-11 on CIFAR-10, with per-conv-layer parametric
+bootstrap $p = 0.001$, and collapse is strongest in mid-depth convolutional
+layers. Second, a hysteresis-plus-pre-norm stabilisation recipe removes the
+collapse in the dense MLP (collapse ratio $1.00$, $p = 0.26$) but does \emph{not}
+remove it in the spatially shared convolutional VGG (collapse ratio $0.88$,
+$p = 0.001$), suggesting that weight sharing changes how ternary
+quantisation interacts with pattern occupancy. All results are single-seed
+(seed 42); multi-seed confirmation is an explicit, documented gap. We also
+report a reproducibility finding: the training-time telemetry of the
+stabilised runs depended on a non-persistent hysteresis buffer, so a reloaded
+checkpoint reproduces the naive runs exactly but the stabilised runs only to
+within a few patterns per layer.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Ternary weights, constrained to $\{-1,0,+1\}$, sit between binary and
+full-precision networks and are motivated by the memory and energy savings of
+low-precision arithmetic \cite{twn,ttq,binaryconnect,binarynet}. The recent
+BitNet b1.58 result showed that a full transformer language model can be
+trained with every weight ternary, matching full-precision perplexity at the
+same scale \cite{bitnet158}. Almost all of this literature evaluates ternary
+quantisation by \emph{task metrics} (accuracy, perplexity) and
+\emph{systems metrics} (memory, latency). Far less is known about what
+1.58-bit training does to the \emph{combinatorial structure} of the weights
+themselves.
+
+A $3\times3$ ternary convolutional filter has exactly $3^9 = 19683$ possible
+values. A trained layer occupies only a subset of this space. If the occupied
+subset is much smaller than a sparsity-matched i.i.d.\ random model predicts,
+the layer has undergone \emph{filter collapse}: ternary training has
+concentrated the filters onto a small set of patterns. Collapse matters
+because the $3^9$ pattern space is the natural vocabulary of a ternary
+convolutional layer; a collapsed layer reuses a few filters across many
+channels, which has consequences for expressivity, for the effectiveness of
+weight sharing, and for any future hardware that exploits pattern repetition.
+
+This paper asks three questions:
+\begin{enumerate}
+  \item Do trained 1.58-bit layers occupy significantly fewer $3^9$ patterns
+  than a matched-sparsity i.i.d.\ null model predicts?
+  \item Does the answer depend on \emph{weight sharing} (a dense MLP versus a
+  spatially shared $3\times3$ convolutional network)?
+  \item Does a stabilisation recipe (hysteresis dead-zone plus pre-quantisation
+  normalisation) remove the collapse?
+\end{enumerate}
+
+We answer these with an exact, checkpoint-reproducible telemetry harness: a
+base-3 bijection from $3\times3$ ternary filters to pattern ids, D4 and
+D4$\times\mathbb{Z}_2$ orbit canonicalisation (the symmetry group of the square
+grid, the natural invariance of a $3\times3$ filter \cite{gcnn}), entropy and
+effective-support measures, and a matched-sparsity analytical null model with
+parametric-bootstrap and slice-bootstrap statistical tests.
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item An exact 1.58-bit filter-collapse telemetry method ($3^9$ occupancy,
+  D4/D4Z2 orbits, entropy, effective support, matched-sparsity null model with
+  bootstrap p-values and effect sizes), recomputable from saved checkpoints
+  (Sections~\ref{sec:method}--\ref{sec:setup}).
+  \item Evidence of strong, significant filter collapse in naive ternary
+  training, strongest in mid-depth convolutional layers, on two datasets and
+  two weight-sharing regimes (Section~\ref{sec:results}).
+  \item A dissociation: hysteresis-plus-pre-norm stabilisation removes the
+  collapse in the dense MLP but not in the spatially shared convolutional
+  network (Section~\ref{sec:analysis}).
+  \item A reproducibility finding: the committed stabilised-run telemetry
+  depended on a non-persistent hysteresis buffer; reloaded checkpoints
+  reproduce the naive runs exactly and the stabilised runs to within a few
+  patterns per layer (Section~\ref{sec:repro}).
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Ternary and binary quantisation.}
+BinaryConnect introduced straight-through-estimator (STE) training of binary
+weights \cite{binaryconnect,ste}; BinaryNet extended this to binary weights and
+activations \cite{binarynet}. Ternary Weight Networks constrained weights to
+$\{-1,0,+1\}$ with a sign-aware STE \cite{twn}, and Trained Ternary
+Quantisation learned ternary values with shared scaling \cite{ttq}. BitNet
+b1.58 scaled ternary weights to full transformer language models \cite{bitnet158}.
+This work is complementary: we keep the same 1.58-bit weight alphabet but ask a
+combinatorial question (pattern occupancy and collapse) that task-metric
+evaluations do not address.
+
+\paragraph{Symmetry and convolution.}
+The D4 group (the eight symmetries of the square) is the natural invariance of
+a $3\times3$ filter grid; group-equivariant CNNs make such symmetries explicit
+\cite{gcnn}. We do not impose equivariance; we use the D4 and D4$\times\mathbb{Z}_2$
+orbit structure purely as a \emph{measurement} canonicalisation, to report how
+many symmetry-distinct patterns a layer occupies.
+
+\paragraph{Benchmarks.}
+We use CIFAR-10 \cite{cifar10} and Fashion-MNIST \cite{fmnist}, and a VGG-11
+style convolutional stack \cite{vgg}, as controlled testbeds for the two
+weight-sharing regimes.
+
+\section{Method: 1.58-Bit Quantisation and Filter-Collapse Telemetry}
+\label{sec:method}
+
+\subsection{BitLinear and BitConv2d}
+\label{sec:layers}
+Both quantised layers wrap a latent full-precision weight $W$ and map it to a
+ternary weight through a scale $\gamma$ and the straight-through estimator
+\cite{ste}. With \texttt{scale\_mode = absmean}, $\gamma = \mathrm{mean}(|W|)$
+and the standard quantiser is
+\begin{equation}
+  Q = \mathrm{clamp}\!\left(\mathrm{round}\!\left(\frac{W}{\gamma+\epsilon}\right), -1, +1\right),
+  \qquad
+  \widetilde{W} = W + \mathrm{sg}\!\left[\gamma Q - W\right],
+\end{equation}
+where $\mathrm{sg}[\cdot]$ is the stop-gradient (detach) operator, so the
+forward pass uses $\gamma Q \in \{-\gamma,0,+\gamma\}$ while gradients flow
+through $W$ unchanged \cite{ste}. The stabilised variant adds a hysteresis
+dead-zone of half-width $\delta$ around the $\pm 0.5$ decision boundaries,
+which keeps a weight at its previous ternary value unless $|W|/\gamma$ moves
+beyond the boundary by $\delta$, and an optional pre-quantisation RMSNorm.
+\texttt{BitConv2d} applies this to $(C_{out}, C_{in}, 3, 3)$ kernels;
+\texttt{BitLinear} applies it to dense matrices.
+
+\subsection{$3^9$ filter encoding and D4 / D4Z2 orbits}
+\label{sec:encoding}
+Each $3\times3$ ternary slice (entries $k_0,\dots,k_8 \in \{-1,0,+1\}$,
+row-major) is mapped to an exact integer id in $\{0,\dots,19682\}$ by the
+base-3 bijection $\mathrm{id} = \sum_i (k_i+1)\,3^i$. For a convolutional
+layer the native slices are the $C_{out}\times C_{in}$ individual $3\times3$
+kernels. For a dense \texttt{BitLinear} layer there is no native $3\times3$
+structure, so the weight matrix is flattened and chunked into consecutive
+nines; this is a documented fallback that makes dense layers comparable to
+convolutional ones, and we flag it as a limitation (Section~\ref{sec:lim}).
+
+Two symmetry groups canonicalise the pattern space. The dihedral group D4
+(four rotations times reflection, eight elements) acts on the $3\times3$ grid;
+we precompute, for every one of the 19683 ids, the minimal id in its D4 orbit
+(a Burnside-style canonical form). D4$\times\mathbb{Z}_2$ extends this with a
+global sign flip (kernel $\mapsto -$kernel), giving sixteen transformations.
+Reporting unique D4 and D4Z2 orbit counts alongside the raw unique count
+separates genuine pattern diversity from symmetry redundancy.
+
+\subsection{Matched-sparsity null model}
+\label{sec:null}
+To ask whether a layer's occupancy is ``collapsed'' we need a null that keeps
+the layer's sparsity but destroys its structure. Let a slice have empirical
+frequencies $z_\ell$ (zeros), $p_+$ (positives), $p_-$ (negatives). The
+matched-sparsity i.i.d.\ null draws each of the $M$ slices independently with
+each entry $\in \{-1,0,+1\}$ having probabilities $(p_-, z_\ell, p_+)$. Under
+this null the probability of a pattern with digit composition
+$(n_0,n_+,n_-)$ is $z_\ell^{n_0} p_+^{n_+} p_-^{n_-}$, and the expected number
+of distinct occupied patterns among $M$ slices is, exactly,
+\begin{equation}
+  \mathbb{E}[U_{\mathrm{null}}]
+  = \sum_{\substack{n_0+n_++n_-=9}}
+    \frac{9!}{n_0!\,n_+!\,n_-!}\left(1-(1-p_{n_0n_+n_-})^{M}\right),
+\end{equation}
+a 55-term sum over digit compositions. The \emph{collapse ratio} is
+$\rho = U_{\mathrm{obs}} / \mathbb{E}[U_{\mathrm{null}}]$, where $U_{\mathrm{obs}}$
+is the observed number of distinct patterns; $\rho < 1$ means the layer is more
+concentrated than the i.i.d.\ null. The \emph{structural entropy deficit} is
+$\Delta H = H_{\mathrm{null}} - H_{\mathrm{emp}}$ in bits, where $H_{\mathrm{null}}
+= 9\,H_2(z_\ell,p_+,p_-)$ and $H_{\mathrm{emp}}$ is the empirical Shannon
+entropy of the observed pattern distribution.
+
+\subsection{Telemetry metrics and statistical tests}
+\label{sec:metrics}
+Per layer we report: raw unique-pattern occupancy $U_{\mathrm{obs}}$ and its
+fraction of 19683; D4 and D4Z2 orbit counts and the orbit-reduction ratio
+$U_{\mathrm{obs}}/U_{\mathrm{D4}}$; empirical entropies $H_{\mathrm{emp}}$ (raw,
+D4, D4Z2) and effective support $2^{H_{\mathrm{emp}}}$; the null quantities
+above; and the collapse ratio $\rho$. Two statistical tests attach a
+significance and an interval to $\rho$:
+\begin{itemize}
+  \item A \textbf{slice bootstrap} (1000 resamples of the $M$ observed pattern
+  ids with replacement) gives a 95\% percentile confidence interval on
+  $U_{\mathrm{obs}}$ and on $\rho$.
+  \item A \textbf{parametric bootstrap} (1000 replicates of $M$ patterns drawn
+  from the matched-sparsity null) gives a one-sided $p$-value
+  $p = \Pr[U_{\mathrm{null}} \le U_{\mathrm{obs}}]$, the probability that an
+  i.i.d.\ null layer is at least as collapsed as the observed one; small $p$
+  means the collapse is beyond what sparsity alone explains.
+\end{itemize}
+Effect sizes are $\rho$, $\Delta H$, the excess collapse $1-\rho$, and the
+occupancy and effective-support fractions.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Models.}
+Two weight-sharing regimes. \textbf{MLP-4L}: a four-linear-layer dense network
+(\texttt{BitLinear}). \textbf{VGG-11}: an eleven-layer convolutional stack
+(\texttt{BitConv2d} $3\times3$) \cite{vgg} with a classifier head. Each family
+is run through a week-1 ablation ladder (baseline, init/norm, batchnorm,
+regularisation, optimiser/cosine, augmentation/smoothing/FP32 peak, then naive
+and stabilised b1.58); the headline comparison is the FP32 peak against the
+naive and stabilised b1.58 rungs.
+
+\paragraph{Datasets.}
+CIFAR-10 \cite{cifar10} ($32\times32\times3$, 10 classes) and Fashion-MNIST
+\cite{fmnist} ($28\times28\times1$, 10 classes).
+
+\paragraph{Protocol.}
+Each rung is trained to convergence with the family's recipe; the committed
+receipts are single-seed (seed 42). Telemetry is computed at the final epoch.
+The Phase 2 analysis (\texttt{scripts/phase2\_telemetry.py}) reloads each
+headline checkpoint and recomputes the telemetry with the deterministic
+standard quantiser, so every number is reproducible from the saved weights
+without retraining.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Accuracy ladder}
+\label{sec:accuracy}
+
+Figure~\ref{fig:ladder} shows the week-1 accuracy ladder and
+Table~\ref{tab:main} the headline comparison. On CIFAR-10 the stabilised b1.58
+MLP reaches 0.6297 best-validation accuracy, above its 0.6165 FP32 peak and
+the 0.5940 naive b1.58; on VGG-11 the stabilised b1.58 reaches 0.9096 against
+a 0.9211 FP32 peak and 0.9059 naive. On Fashion-MNIST the stabilised b1.58
+reaches 0.8992 (MLP, above the 0.8944 FP32 peak) and 0.9444 (VGG, against a
+0.9451 FP32 peak).
+% receipt: paper/tables/main_results.tex (from results/**/seed_42/summary.json)
+The full ladder, including ECE, effective rank, and peak VRAM, is
+Table~\ref{tab:ladder}. These are single-seed numbers; cross-seed significance
+is the documented gap (Section~\ref{sec:lim}).
+
+\begin{table}[t]
+\centering\small
+\caption{Best validation accuracy (seed 42). FP32 peak versus naive and
+stabilised b1.58. Single seed; multi-seed confirmation is a listed gap.
+Generated from \texttt{results/**/seed\_42/summary.json}.}
+\label{tab:main}
+\IfFileExists{tables/main_results.tex}{\input{tables/main_results.tex}}{%
+\textit{table pending: run scripts/make\_paper\_figures.py.}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Full week-1 accuracy ladder (seed 42): validation accuracy, change
+from the previous rung (percentage points), ECE, effective rank, and peak VRAM.
+Generated from \texttt{results/**/seed\_42/summary.json}.}
+\label{tab:ladder}
+\IfFileExists{tables/ablation_ladder.tex}{\resizebox{\linewidth}{!}{\input{tables/ablation_ladder.tex}}}{%
+\textit{table pending: run scripts/make\_paper\_figures.py.}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{figures/accuracy_ladder.pdf}{\includegraphics[width=\linewidth]{figures/accuracy_ladder.pdf}}{%
+\textit{figure pending: run scripts/make\_paper\_figures.py.}}
+\caption{Week-1 accuracy ladder (seed 42). Left: MLP-4L; right: VGG-11. Solid
+CIFAR-10, dashed Fashion-MNIST; dotted vertical lines mark the two b1.58
+rungs. Stabilised b1.58 recovers or exceeds the FP32 peak in the MLP and
+comes close in the VGG.}
+\label{fig:ladder}
+\end{figure}
+
+\subsection{Filter-collapse telemetry}
+\label{sec:collapse-results}
+
+Table~\ref{tab:collapse} summarises the per-run collapse telemetry (layer
+mean) and Figure~\ref{fig:occupancy} places every layer's observed occupancy
+against its null expectation. Naive ternary training collapses: the CIFAR-10
+MLP has layer-mean collapse ratio $\rho = 0.905$ and structural entropy
+deficit $\Delta H = 2.27$ bits, and the CIFAR-10 VGG-11 has $\rho = 0.877$ and
+$\Delta H = 1.87$ bits. Every convolutional layer of the naive VGG carries a
+parametric-bootstrap $p = 0.001$ (the resolution floor at 1000 replicates),
+i.e.\ its occupancy is significantly below the matched-sparsity i.i.d.\ null.
+% receipt: paper/tables/collapse_telemetry.tex (from results/phase2_telemetry.csv)
+
+Figure~\ref{fig:bylayer} shows that collapse is not uniform with depth. In the
+naive CIFAR-10 VGG-11 the strongest collapse is in the mid-depth convolutional
+layers: \texttt{features.4} reaches $\rho = 0.708$ and \texttt{features.8}
+$\rho = 0.732$, while the deepest layers approach the null
+(\texttt{features.18} $\rho = 0.996$, \texttt{features.22} $\rho = 0.991$).
+% receipt: results/phase2_telemetry.csv (v6_b158_naive, cifar10)
+The classifier layers are the least collapsed and, except for
+\texttt{classifier.0} ($p = 0.058$), not significant.
+
+\begin{table}[t]
+\centering\small
+\caption{Per-run Phase 2 collapse telemetry (layer mean), recomputed from
+checkpoints with the deterministic standard quantiser. $\rho$ = collapse ratio
+$U_{\mathrm{obs}}/\mathbb{E}[U_{\mathrm{null}}]$; $\Delta H$ = structural
+entropy deficit (bits); $p_{\min}$ = most significant per-layer
+parametric-bootstrap $p$. Single seed 42. Generated from
+\texttt{results/phase2\_telemetry.csv}.}
+\label{tab:collapse}
+\IfFileExists{tables/collapse_telemetry.tex}{\input{tables/collapse_telemetry.tex}}{%
+\textit{table pending: run scripts/make\_paper\_figures.py.}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{figures/occupancy_vs_null.pdf}{\includegraphics[width=0.82\linewidth]{figures/occupancy_vs_null.pdf}}{%
+\textit{figure pending: run scripts/make\_paper\_figures.py.}}
+\caption{Observed unique $3^9$ patterns versus the matched-sparsity null
+expectation $\mathbb{E}[U_{\mathrm{null}}]$, log-log, per layer. Points below
+the diagonal are collapsed; the deviation is largest for mid-size convolutional
+layers.}
+\label{fig:occupancy}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\IfFileExists{figures/collapse_by_layer.pdf}{\includegraphics[width=0.86\linewidth]{figures/collapse_by_layer.pdf}}{%
+\textit{figure pending: run scripts/make\_paper\_figures.py.}}
+\caption{Collapse ratio by VGG-11 layer (naive versus stabilised b1.58; solid
+CIFAR-10, dashed Fashion-MNIST). Collapse peaks in mid-depth convolutional
+layers and is largely absent in the deepest layers and the classifier.}
+\label{fig:bylayer}
+\end{figure}
+
+\section{Analysis}
+\label{sec:analysis}
+
+\subsection{Weight sharing changes the picture}
+\label{sec:sharing}
+The two regimes behave differently. In the dense MLP the naive collapse is
+concentrated in the first hidden layer (the widest input-to-hidden map), and
+the deeper dense layers are near the null. In the convolutional VGG the
+collapse is spread across the early-to-mid convolutional layers and is
+significant in every one of them. This is consistent with weight sharing
+amplifying quantisation structure: the same $3\times3$ pattern vocabulary is
+reused across many channels, so a bias toward a few patterns is replicated
+widely, whereas a dense layer's chunked-9 slices are less constrained.
+
+\subsection{Stabilisation removes MLP collapse but not VGG collapse}
+\label{sec:stabilisation}
+The stabilised recipe (hysteresis dead-zone plus pre-quantisation RMSNorm, and
+skipping the first and last layers) eliminates the dense-MLP collapse: the
+CIFAR-10 MLP collapse ratio rises to $\rho = 1.0004$ with $\Delta H = 0.197$
+bits and $p = 0.26$ (not significant), and Fashion-MNIST to $\rho = 0.9996$,
+$p = 0.15$.
+% receipt: paper/tables/collapse_telemetry.tex (m7 rows)
+In the convolutional VGG the same recipe does \emph{not} remove the collapse:
+CIFAR-10 stays at $\rho = 0.877$, $\Delta H = 0.90$, $p = 0.001$, and
+Fashion-MNIST at $\rho = 0.945$, $p = 0.001$, although the entropy deficit is
+roughly halved relative to the naive VGG. The dissociation is the clearest
+signal in the study: hysteresis stabilises the dense ternary weight
+distribution, but spatial sharing reintroduces pattern concentration that the
+recipe does not undo.
+
+\subsection{Symmetry redundancy}
+\label{sec:symmetry}
+D4 canonicalisation compresses the occupied pattern set substantially. In the
+stabilised CIFAR-10 MLP layer \texttt{hidden\_blocks.1.0}, 19623 raw distinct
+patterns correspond to 2862 D4 orbits and 1444 D4$\times\mathbb{Z}_2$ orbits,
+an orbit-reduction of $6.86\times$ (D4) and $13.6\times$ (D4Z2); the D4 orbit
+count saturates near 2861 across the large layers.
+% receipt: results/phase2_telemetry.csv (m7 cifar10 hidden_blocks.1.0)
+Raw occupancy therefore overstates the number of symmetry-distinct filters a
+layer actually uses, and the orbit counts are the more meaningful measure of
+pattern diversity for a $3\times3$ ternary vocabulary.
+
+\section{Reproducibility Findings}
+\label{sec:repro}
+
+Recomputing the telemetry from the saved checkpoints surfaces a subtlety about
+the committed receipts. The training-time telemetry for the \emph{stabilised}
+runs was produced from the hysteresis dead-zone buffer \texttt{prev\_q}, which
+is registered as a non-persistent buffer and is therefore \emph{not} saved in
+checkpoints. A reloaded checkpoint instead uses the deterministic standard
+quantiser (which is also what inference uses). Consequently
+(\texttt{scripts/phase2\_telemetry.py}, parity block per layer):
+\begin{itemize}
+  \item the \textbf{naive} runs (hysteresis $=0$) reproduce the committed
+  \texttt{final\_quant\_summary} telemetry \emph{exactly} (unique-pattern count
+  difference $0$ on every layer);
+  \item the \textbf{stabilised} runs reproduce it to within a few unique
+  patterns per layer (for example, CIFAR-10 VGG-11 \texttt{features.4} differs
+  by 32 of $\approx$4920; the largest observed difference is 157), the
+  hysteresis dead-zone effect.
+\end{itemize}
+Both the committed and the recomputed numbers are reported side by side in
+\path{results/phase2_telemetry.json}. For a fully reproducible artifact the
+recomputed (standard-quantiser) numbers are the ones a reader can regenerate
+from the checkpoints alone. Checkpoints are gitignored by design; they are
+regenerable by retraining (the week-1 sweep or \path{scripts/run_multiseed.py}).
+
+\paragraph{Negative result and debugging.}
+An earlier VGG stabilised run collapsed on Fashion-MNIST (validation accuracy
+0.5911) because \texttt{RMSNorm2d} reduced over the spatial axes instead of the
+channel axis ($\mathrm{dim}{=}1$). The failure was diagnosed through a freeze
+in the sign-flip-rate telemetry, fixed, covered by a regression test
+(\texttt{test\_rmsnorm2d\_reduces\_over\_channel\_dim}), and the run repeated;
+the committed VGG numbers are post-fix. We report it because a silent
+normalisation-axis bug of this kind is exactly what the dynamics telemetry is
+sensitive to.
+
+\section{Limitations}
+\label{sec:lim}
+
+\begin{itemize}
+  \item \textbf{Single seed.} Every result is seed 42. Cross-seed significance
+  for the headline comparisons is an explicit gap: 36 confirmation runs
+  (6 headline runs $\times$ 2 datasets $\times$ seeds 0,1,2) are specified and
+  scripted (\texttt{scripts/run\_multiseed.py}) but not run here. See
+  \texttt{PHASE2\_GAP\_CHECKLIST.md}.
+  \item \textbf{Hysteresis state is not persisted.} The stabilised runs'
+  committed telemetry is not bit-reproducible from checkpoints (Section
+  \ref{sec:repro}); the reproducible standard-quantiser numbers differ by a few
+  patterns per layer.
+  \item \textbf{Dense-layer slices are a fallback.} For \texttt{BitLinear}
+  there is no native $3\times3$ filter, so weights are chunked into consecutive
+  nines. The dense collapse metric is comparable across runs but is not a
+  natural filter statistic; the convolutional result is the cleaner one.
+  \item \textbf{No packed-ternary kernels.} The repository contains no custom
+  Triton/CUDA packed-ternary kernel; ``packing'' appears only as a theoretical
+  size estimate. The quantisation is the STE path, which is unit-tested. Any
+  kernel-level efficiency claim is out of scope for this draft.
+  \item \textbf{Scale.} CIFAR-10 and Fashion-MNIST at VGG-11/MLP-4L scale; the
+  collapse magnitudes may differ at larger scale or in language models
+  \cite{bitnet158}.
+  \item \textbf{Parametric-bootstrap resolution.} With 1000 replicates the
+  smallest reportable $p$ is $0.001$; strongly collapsed layers are reported at
+  this floor.
+\end{itemize}
+
+\section{Reproducibility Checklist}
+\label{sec:repro-checklist}
+
+\begin{itemize}
+  \item \textbf{Code.} \texttt{src/tcollapse/\{quant,telemetry,models,engine,utils\}};
+  analysis scripts \path{scripts/phase2_telemetry.py},
+  \path{scripts/make_paper_figures.py}, \path{scripts/run_multiseed.py}.
+  \item \textbf{Data.} CIFAR-10 \cite{cifar10} and Fashion-MNIST
+  \cite{fmnist} under \texttt{data/} (gitignored; standard public downloads).
+  \item \textbf{Receipts.} \path{results/<dataset>/<family>/<run>/seed_42/}
+  (\texttt{summary.json}, \texttt{metrics.jsonl}, \path{config_resolved.json},
+  checkpoints gitignored); Phase 2 telemetry
+  \path{results/phase2_telemetry.json} and \path{results/phase2_telemetry.csv}.
+  \item \textbf{Tests.} \texttt{uv run pytest} passes 15/15 ($3^9$ bijection,
+  Burnside counts, D4/D4Z2 orbit invariance, \texttt{encode\_flat9} kernel
+  parity, null model versus Monte-Carlo, STE gradients, hysteresis, RMSNorm2d
+  channel-axis regression).
+  \item \textbf{Figures/tables.} All are generated by
+  \texttt{scripts/make\_paper\_figures.py} from the receipts; none is hand-edited.
+  \item \textbf{Citations.} Every entry in \texttt{references.bib} was verified
+  live against arXiv or the tech-report record; see
+  \texttt{paper/CITATIONS\_AUDIT.md}.
+  \item \textbf{Environment.} Python 3.12, torch 2.6.0+cu124, CUDA 12.4,
+  NVIDIA GeForce RTX 4060 Laptop GPU (training); the Phase 2 telemetry
+  analysis is CPU-only.
+\end{itemize}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
