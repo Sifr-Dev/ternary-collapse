@@ -62,12 +62,15 @@ occupancy: the layer-mean collapse ratio, observed distinct patterns over the
 matched-sparsity null expectation, is \rhoMlpCifarNaive{} for the dense MLP and
 \rhoVggCifarNaive{} for the convolutional network on CIFAR-10, with a
 per-layer parametric-bootstrap $p$ at the resolution floor $p=\pFloor$ in every
-one of the \nConvLayersVgg{} convolutional layers of the naive CIFAR-10 network. The entropy deficit above the null is
-\dhMlpCifarNaive{} bits and \dhVggCifarNaive{} bits respectively. A
-hysteresis-plus-pre-norm stabilization recipe restores the dense MLP to the null
-($\rho=\rhoMlpCifarStab$, $p=\pMlpCifarStab$) but leaves the convolutional
-network collapsed ($\rho=\rhoVggCifarStab$, $p=\pVggCifarStab$): weight sharing
-changes how ternary quantization interacts with pattern occupancy. We then trace
+one of the \nConvLayersVgg{} convolutional layers of the naive CIFAR-10 network.
+The entropy deficit above the null is \dhMlpCifarNaive{} bits and
+\dhVggCifarNaive{} bits respectively. A stabilization bundle, which leaves the
+first and last layers unquantized and adds a hysteresis dead-zone, a
+pre-quantization normalization and a separate learning rate and weight decay,
+restores the dense MLP to the null ($\rho=\rhoMlpCifarStab$,
+$p=\pMlpCifarStab$) but leaves the convolutional network collapsed
+($\rho=\rhoVggCifarStab$, $p=\pVggCifarStab$): weight sharing changes how ternary
+quantization interacts with pattern occupancy. We then trace
 the mechanism through spectral geometry, Hessian curvature and a plasticity
 frontier, and quantify what the collapse would buy a packed ternary kernel on
 sm\_89 hardware, including where it does not beat Tensor Cores. A falsification
