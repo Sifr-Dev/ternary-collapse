@@ -113,6 +113,8 @@ check "no LaTeX errors" bash -c '! grep -q "^!" paper/main.log'
 check "no undefined references" bash -c '! grep -q "Reference .* undefined" paper/main.log'
 check "no undefined citations" bash -c '! grep -q "Citation .* undefined" paper/main.log'
 check "no missing macro values" bash -c '! grep -rq "MISSING" paper/generated/macros.tex'
+check "no signed negative zero in generated tables, macros or main.tex" bash -c \
+  '! grep -rq -- "-0\.0000" paper/generated paper/main.tex'
 check "no pending receipt markers in the PDF text" bash -c \
   '! pdftotext paper/main.pdf - | grep -qi "MISSING\|pending-receipt"'
 check "no U+2014 em-dash in the PDF text" bash -c \

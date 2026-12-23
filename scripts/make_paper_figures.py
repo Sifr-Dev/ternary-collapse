@@ -138,11 +138,20 @@ def _isnan(x):
         return True
 
 
+NEG_ZERO_TOL = 5e-5
+
+
+def nz(x):
+    """Collapse a signed negative zero so a near-zero receipt value never prints as -0.0000."""
+    v = float(x)
+    return 0.0 if abs(v) < NEG_ZERO_TOL else v
+
+
 def fnum(x, spec=".4f", math=False):
     """Format a receipt number, or the audit marker when it is absent."""
     if x is None or _isnan(x):
         return "\\text{MISSING}" if math else "MISSING"
-    return format(float(x), spec)
+    return format(nz(x), spec)
 
 
 def fint(x, math=False):
@@ -1516,12 +1525,12 @@ def table_main_results(acc, acc_src, ms_acc, ms_src):
                              ms_acc.get((run, ds, fam), {}).items() if k not in vals})
                 m, h, _, n = mean_ci(list(vals.values()))
                 raw[rung] = m
-                cells.append(f"${m:.4f} \\pm {h:.4f}$" if n > 1 else
-                             (f"${m:.4f}$" if n == 1 else "\\textsc{pending-receipt}"))
+                cells.append(f"${nz(m):.4f} \\pm {nz(h):.4f}$" if n > 1 else
+                             (f"${nz(m):.4f}$" if n == 1 else "\\textsc{pending-receipt}"))
             delta = (raw["stab"] - raw["fp32"]) if (
                 not _isnan(raw["stab"]) and not _isnan(raw["fp32"])) else float("nan")
             lines.append(f"{DS_LABEL[ds]} & {FAM_LABEL[fam]} & {cells[0]} & {cells[1]} & "
-                         f"{cells[2]} & ${delta:+.4f}$ \\\\" if not _isnan(delta) else
+                         f"{cells[2]} & ${nz(delta):+.4f}$ \\\\" if not _isnan(delta) else
                          f"{DS_LABEL[ds]} & {FAM_LABEL[fam]} & {cells[0]} & {cells[1]} & "
                          f"{cells[2]} & \\textsc{{pending-receipt}} \\\\")
     lines += ["\\bottomrule", "\\end{tabular}", "",
@@ -1634,7 +1643,7 @@ def table_collapse(rc, trajs=None):
         ps = [i["p"] for i in items if i["p"] is not None]
         layers = int(np.mean([i["layers"] for i in items]))
         slices = int(np.mean([i["slices"] for i in items]))
-        rho_cell = (f"${m_rho:.4f} \\pm {h_rho:.4f}$" if n > 1
+        rho_cell = (f"${nz(m_rho):.4f} \\pm {nz(h_rho):.4f}$" if n > 1
                     else f"${fnum(m_rho, '.4f', math=True)}$")
         lines.append(
             f"{DS_LABEL.get(key[0], key[0])} & {FAM_LABEL.get(key[1], key[1])} & "
@@ -1666,11 +1675,11 @@ def table_ladder(acc, acc_src):
                 if not vals:
                     continue
                 m, h, _, n = mean_ci(list(vals.values()))
-                cells = [f"${m:.4f} \\pm {h:.4f}$" if n > 1 else f"${m:.4f}$"]
+                cells = [f"${nz(m):.4f} \\pm {nz(h):.4f}$" if n > 1 else f"${nz(m):.4f}$"]
                 for metric, spec in (("ece", ".4f"), ("erank", ",.1f"),
                                      ("peak_vram_mb", ",.0f")):
                     mv, _, _, _ = mean_ci(list(acc[metric].get((run, ds, fam), {}).values()))
-                    cells.append(f"${format(mv, spec)}$" if not _isnan(mv)
+                    cells.append(f"${format(nz(mv), spec)}$" if not _isnan(mv)
                                  else "\\textsc{pending-receipt}")
                 lines.append(f"{DS_LABEL[ds]} & {FAM_LABEL[fam]} & {tex(run)} & "
                              + " & ".join(cells) + " \\\\")
