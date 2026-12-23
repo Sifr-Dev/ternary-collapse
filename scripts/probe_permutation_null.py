@@ -91,6 +91,13 @@ sys.path.insert(0, os.path.join(REPO, "src"))
 from tcollapse.telemetry.dictionary import D4Z2_LUT, D4_LUT, N_IDS, encode_flat9  # noqa: E402
 
 POW3 = (3 ** np.arange(9, dtype=np.int64))
+# Total orbit classes available to each group over the 3^9 pattern space.
+N_ORBITS_D4 = int(len(np.unique(D4_LUT)))
+N_ORBITS_D4Z2 = int(len(np.unique(D4Z2_LUT)))
+# A layer whose occupied orbit count reaches this share of the available classes
+# cannot be enriched further: the statistic is pinned at its ceiling and carries
+# no information, so it is excluded from the aggregate (and counted).
+SATURATION_FRAC = 0.90
 
 QUANT_RUNS = {
     "mlp": ["m6_b158_naive", "m7_b158_stabilized"],
@@ -200,8 +207,13 @@ def analyse_layer(flat: np.ndarray, n_perm: int, n_boot: int, rng, mode: str) ->
     ci = boot["ci95"]
     enrichment_ci = [mean_null / max(ci[1], 1), mean_null / max(ci[0], 1)]
 
+    saturated = bool(u_d4 >= SATURATION_FRAC * N_ORBITS_D4)
     return {
         "total_filters": int(flat.shape[0]),
+        "orbit_classes_total_d4": N_ORBITS_D4,
+        "orbit_occupancy_frac": float(u_d4 / N_ORBITS_D4),
+        "null_saturated": saturated,
+        "informative": (not saturated),
         "unique_raw_patterns": obs_uraw,
         "unique_raw_null_mean": float(null_uraw.mean()),
         "unique_raw_enrichment_ratio": float(null_uraw.mean() / max(obs_uraw, 1)),
@@ -269,6 +281,10 @@ def _analyse_run_task(task) -> dict:
     w_obs = sum(v[prim_mode]["d4_orbits_obs"] * v[prim_mode]["total_filters"]
                 for v in rec["layers"].values())
     ps = [v[prim_mode]["d4_perm_p_value"] for v in rec["layers"].values()]
+    inf = {n: v[prim_mode] for n, v in rec["layers"].items() if v[prim_mode].get("informative")}
+    w_inf_null = sum(v["d4_orbits_null_mean"] * v["total_filters"] for v in inf.values())
+    w_inf_obs = sum(v["d4_orbits_obs"] * v["total_filters"] for v in inf.values())
+    ps_inf = [v["d4_perm_p_value"] for v in inf.values()]
     w_uraw_null = sum(v[prim_mode]["unique_raw_null_mean"] * v[prim_mode]["total_filters"]
                       for v in rec["layers"].values())
     w_uraw_obs = sum(v[prim_mode]["unique_raw_patterns"] * v[prim_mode]["total_filters"]
@@ -278,6 +294,17 @@ def _analyse_run_task(task) -> dict:
         "primary_null_mode": prim_mode,
         "n_layers": len(rec["layers"]),
         "total_filters": int(tot),
+        "n_informative_layers": len(inf),
+        "n_saturated_layers": len(rec["layers"]) - len(inf),
+        "informative_layers": sorted(inf),
+        "weighted_d4_enrichment_ratio_informative": (float(w_inf_null / max(w_inf_obs, 1))
+                                                     if inf else None),
+        "max_layer_p_informative": float(max(ps_inf)) if ps_inf else None,
+        "n_informative_layers_p_below_0.05": int(sum(p < 0.05 for p in ps_inf)),
+        "unique_raw_enrichment_ratio_informative": (
+            float(sum(v["unique_raw_null_mean"] * v["total_filters"] for v in inf.values())
+                  / max(sum(v["unique_raw_patterns"] * v["total_filters"] for v in inf.values()), 1))
+            if inf else None),
         "weighted_unique_raw_enrichment_ratio": float(w_uraw_null / max(w_uraw_obs, 1)),
         "max_layer_raw_perm_p": float(max(ps_raw)) if ps_raw else None,
         "n_layers_raw_p_below_0.05": int(sum(p < 0.05 for p in ps_raw)),
@@ -287,7 +314,9 @@ def _analyse_run_task(task) -> dict:
         "min_layer_p": float(min(ps)) if ps else None,
         "note": ("enrichment > 1 means the observed filters reuse D4 orbit classes more than "
                  "random spatial relabelling of the same filters does; p is one-sided for "
-                 "fewer orbits than the null"),
+                 "fewer orbits than the null. The all-layer weighted ratio is diluted by deep "
+                 "layers that occupy nearly all available orbit classes, so the informative "
+                 "-layers ratio is the headline and the saturated count is reported alongside"),
     }
     return rec
 

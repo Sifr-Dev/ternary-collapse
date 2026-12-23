@@ -10,6 +10,7 @@ number came from, and an explicit verdict:
   falsified     the interval excludes zero in the opposite direction
   inconclusive  the interval covers zero
   no_receipt    the receipt for this claim does not exist yet
+  insufficient_seeds  a receipt exists but has a single seed, so no interval
 
 The paired tests are exact sign-flip permutation tests on the per-seed paired
 differences (2^5 = 32 sign patterns at five seeds, so the smallest attainable
@@ -220,9 +221,16 @@ def claim(cid: str, statement: str, metric: str, direction: str, groups: list,
         if g.get("extra"):
             row.update(g["extra"])
         rows.append(row)
-    primary = rows[0] if rows else None
+    # The verdict comes from the first group with a usable interval, so a group
+    # that has not been trained yet cannot mask one that has.
+    primary = next((r for r in rows if r["n"] > 1), None)
+    if primary is None:
+        primary = next((r for r in rows if r["n"] > 0), None)
     v = "no_receipt"
-    if primary is not None and primary["n"] > 0:
+    if primary is not None and primary["n"] == 1:
+        # one seed yields no interval: say so instead of calling it a missing receipt
+        v = "insufficient_seeds"
+    elif primary is not None and primary["n"] > 1:
         if primary.get("paired_test"):
             pt = primary["paired_test"]
             p = pt.get("p_two_sided")
@@ -231,6 +239,7 @@ def claim(cid: str, statement: str, metric: str, direction: str, groups: list,
             v = verdict(primary["ci95"], None, direction)
     return {"id": cid, "statement": statement, "metric": metric,
             "predicted_direction": direction, "verdict": v,
+            "verdict_group": primary["label"] if primary else None,
             "receipt": receipt, "rows": rows, "note": note}
 
 
@@ -346,8 +355,11 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
         for rec in perm.get("runs", []):
             key = f"{rec['dataset']}|{rec['family']}|{rec['run_id']}|{primary_mode}"
             agg = rec["aggregate"]
-            series_r.setdefault(key, {})[rec["seed"]] = agg["weighted_d4_enrichment_ratio"]
-            series_p.setdefault(key, {})[rec["seed"]] = agg["max_layer_p"]
+            r_val = agg.get("weighted_d4_enrichment_ratio_informative")
+            if r_val is None:
+                continue
+            series_r.setdefault(key, {})[rec["seed"]] = r_val
+            series_p.setdefault(key, {})[rec["seed"]] = agg.get("max_layer_p_informative")
         groups = []
         for key in sorted(series_r):
             groups.append({"label": key, "values": list(series_r[key].values()),
@@ -357,10 +369,12 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
             "Observed D4 orbit occupancy is more concentrated than spatially permuted "
             "copies of the same filters (enrichment ratio > 1), so the concentration "
             "carries real 2D arrangement and not only marginal weight statistics.",
-            "weighted_d4_enrichment_ratio = mean(U_null) / U_obs",
+            "slice-weighted mean(U_null) / U_obs over informative layers",
             "gt", groups, "artifacts/phase2/permutation_null.json",
-            "Per-layer one-sided permutation p-values are in the receipt; the column shown "
-            "is the largest per-layer p across the run's layers, the conservative summary."))
+            "Layers that occupy 90 percent or more of the 2862 available D4 orbit classes are "
+            "pinned at the ceiling and excluded (counted in the receipt), otherwise the "
+            "aggregate is diluted toward 1 by deep layers where the statistic cannot move. "
+            "The column shown is the largest per-layer permutation p among informative layers."))
 
         # C6b: the same enrichment test for the D4 x Z2 group.
         series_r2, series_p2 = {}, {}
@@ -578,10 +592,11 @@ def main(argv=None) -> int:
     md = render(sb)
     open(args.out_md, "w").write(md)
     for c in sb["claims"]:
-        prim = c["rows"][0] if c["rows"] else {}
+        prim = next((r for r in c["rows"] if r["label"] == c.get("verdict_group")), {})
         ci = prim.get("ci95")
         ci_s = f"[{ci[0]:.4g}, {ci[1]:.4g}]" if ci else "n/a"
-        print(f"{c['id']}: {c['verdict']} mean={prim.get('mean')} ci={ci_s}")
+        print(f"{c['id']}: {c['verdict']} [{c.get('verdict_group')}] "
+              f"mean={prim.get('mean')} ci={ci_s}")
     print(f"wrote {args.out_json} and {args.out_md} ({sb['n_claims']} claims)")
     return 0
 

@@ -106,8 +106,9 @@ def _synthetic_receipts(tmp_path):
         for s in seeds:
             runs.append({"dataset": "cifar10", "family": "mlp", "run_id": arms["mlp"][arm],
                          "seed": s, "aggregate": {"primary_null_mode": "filter",
-                                                  "weighted_d4_enrichment_ratio": 2.4,
-                                                  "max_layer_p": 0.002},
+                                                  "weighted_d4_enrichment_ratio": 1.9,
+                                                  "weighted_d4_enrichment_ratio_informative": 2.4,
+                                                  "max_layer_p_informative": 0.002},
                          "layers": {"L0": {"filter": {"d4z2_enrichment_ratio": 2.9,
                                                       "d4z2_perm_p_value": 0.002}}}})
     json.dump({"runs": runs}, open(tmp_path / "permutation_null.json", "w"))
