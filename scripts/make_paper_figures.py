@@ -2072,8 +2072,15 @@ def matched_layer_macros(ctx, rc):
     vgg_rows = [r for r in rows if "|vgg11|" in str(r.get("label") or "")]
     if c2b:
         ctx["cTwoBVerdict"] = str(c2b.get("verdict") or "")
+    def row_mean(r):
+        if isinstance(r.get("mean"), (int, float)):
+            return float(r["mean"])
+        vals = [v for v in (r.get("values") or []) if isinstance(v, (int, float))]
+        return float(np.mean(vals)) if vals else None
+    mlp_rows = [r for r in mlp_rows if row_mean(r) is not None]
+    vgg_rows = [r for r in vgg_rows if row_mean(r) is not None]
     if mlp_rows:
-        means = [float(r["mean"]) for r in mlp_rows]
+        means = [row_mean(r) for r in mlp_rows]
         ctx["matchGapMlpOne"] = fnum(means[0], ".4f")
         ctx["matchGapMlpTwo"] = fnum(means[-1], ".4f")
         ctx["matchGapMlpN"] = str(int(mlp_rows[0].get("n") or 0))
@@ -2082,17 +2089,22 @@ def matched_layer_macros(ctx, rc):
             ctx["matchGapMlpLo"] = fnum(min(c[0] for c in cis), ".4f")
             ctx["matchGapMlpHi"] = fnum(max(c[1] for c in cis), ".4f")
     if vgg_rows:
-        ctx["matchGapVggOne"] = fnum(float(vgg_rows[0]["mean"]), ".4f")
-        ctx["matchGapVggTwo"] = fnum(float(vgg_rows[-1]["mean"]), ".4f")
+        ctx["matchGapVggOne"] = fnum(row_mean(vgg_rows[0]), ".4f")
+        ctx["matchGapVggTwo"] = fnum(row_mean(vgg_rows[-1]), ".4f")
     c6, rows6 = _claim_rows(claims, "c6_")
     if c6:
         ctx["enrichVerdict"] = str(c6.get("verdict") or "")
         mlp6 = [r for r in rows6 if "|mlp|" in str(r.get("label") or "")]
         vgg6 = [r for r in rows6 if "|vgg11|" in str(r.get("label") or "")]
         if mlp6:
-            ctx["enrichGroupMlp"] = fnum(float(np.mean([r["mean"] for r in mlp6])), ".3f")
+            vals6 = [row_mean(r) for r in mlp6 if row_mean(r) is not None]
+            if vals6:
+                ctx["enrichGroupMlp"] = fnum(float(np.mean(vals6)), ".3f")
         if vgg6:
-            vals = [float(r["mean"]) for r in vgg6]
+            vals = sorted(row_mean(r) for r in vgg6 if row_mean(r) is not None)
+            vals = [v for v in vals if v is not None]
+            if not vals:
+                vals = [0.0]
             ctx["enrichGroupVggLo"] = fnum(min(vals), ".3f")
             ctx["enrichGroupVggHi"] = fnum(max(vals), ".3f")
             ctx["enrichGroupVggCifarNaive"] = fnum(
@@ -2658,7 +2670,7 @@ def write_synthetic_receipts(root):
                 exc = 0.25 if rung == "naive" else 0.0001
                 per_run[key] = {"seeds": [42, 137, 256, 512, 1024],
                                 "weighted_excess_collapse": {
-                                    "mean": exc, "lo": exc - 0.002, "hi": exc + 0.002,
+                                    "mean": exc, "ci95": [exc - 0.002, exc + 0.002],
                                     "n": 5, "values": [exc] * 5}}
                 lw = {}
                 for name in (["hidden_blocks.0.0", "hidden_blocks.1.0",
@@ -2666,8 +2678,8 @@ def write_synthetic_receipts(root):
                              ["features.0", "features.4", "features.8"]):
                     first = name.endswith("0.0") or name == "features.0"
                     cr = 0.623 if (rung == "naive" and first) else 1.0
-                    lw[name] = {"collapse_ratio": {"mean": cr, "lo": cr - 0.01,
-                                                   "hi": cr + 0.01, "n": 5}}
+                    lw[name] = {"collapse_ratio": {"mean": cr, "ci95": [cr - 0.01, cr + 0.01],
+                                                   "n": 5}}
                 layerwise[key] = lw
     _dump(os.path.join(root, "multiseed_telemetry.json"),
           {"generated_at": "2026-12-23T00:00:00+00:00",
