@@ -129,10 +129,13 @@ kernels on an RTX 4060 Laptop (sm\_89).
   \item A \nSeedsAll-seed ablation over two weight-sharing regimes and two
   datasets showing strong, significant collapse in naive ternary training,
   strongest in mid-depth convolutional layers (Section~\ref{sec:results}).
-  \item A dissociation: hysteresis plus pre-norm stabilization restores the
-  dense MLP to the null but not the spatially shared convolutional network, plus
-  a D4 orbit analysis with a spatial-permutation null that separates genuine
-  archetypes from symmetry redundancy (Section~\ref{sec:orbitsemp}).
+  \item A dissociation: the stabilization bundle restores the dense MLP to the
+  null but not the spatially shared convolutional network, with the learning
+  rate only control and the shared-layer comparison that separate the parts of
+  the bundle from each other (Section~\ref{sec:stabilisation}), plus a D4 orbit
+  analysis against a spatial-permutation null that locates the geometric effect
+  in the early and middle of the convolutional stack
+  (Section~\ref{sec:orbitsemp}).
   \item Mechanistic anatomy of the collapse through effective rank, top Hessian
   eigenvalue and flip-rate dynamics (Section~\ref{sec:anatomy}), and the
   accuracy versus plasticity-loss frontier under distribution shift
@@ -437,11 +440,16 @@ structure: the same $3\times3$ vocabulary is reused across many channels, so a
 bias toward a few patterns is replicated widely, whereas a dense layer's chunked
 nine-element slices are less constrained by a shared spatial template.
 
-\subsection{Stabilization restores the dense MLP but not the convolution}
+\subsection{The stabilization bundle restores the dense MLP but not the convolution}
 \label{sec:stabilisation}
 
-The stabilized recipe (hysteresis dead-zone, pre-quantization RMSNorm, and
-skipping the first and last layers) removes the dense-MLP collapse: on CIFAR-10
+The stabilized arm is a bundle, not a single knob: it leaves the first and last
+layers unquantized, adds a hysteresis dead-zone and a pre-quantization RMSNorm,
+and changes the learning rate and weight decay. Attributing the effect below to
+hysteresis alone would therefore be wrong, and the controls that isolate the
+parts are the learning-rate-only runs and the shared-layer comparison recorded in
+the falsification audit (Section~\ref{sec:falsification}). Read as a bundle, it
+removes the dense-MLP collapse: on CIFAR-10
 the collapse ratio rises to $\rho=\rhoMlpCifarStab$ with
 $\Delta H=\dhMlpCifarStab$ bits and $p=\pMlpCifarStab$, and on Fashion-MNIST to
 $\rho=\rhoMlpFmnStab$ with $p=\pMlpFmnStab$. Neither is significant at the
@@ -490,14 +498,21 @@ negative, white zero) labelled with their share of the layer's filter mass.}
 \label{fig:orbits}
 \end{figure}
 
-On the naive convolutional runs the enrichment is $R=\enrichVggCifarNaive$ on
-CIFAR-10 with \nOrbitSigVggCifarNaive{} of \nOrbitLayersVggCifar{} layers significant
-at the $5\%$ level, and $R=\enrichVggFmnNaive$ on Fashion-MNIST. The single most
-used orbit class carries \topOrbitMassVggCifarNaive{} of the filter mass against
-\topOrbitMassNullVggCifarNaive{} under the null. Stabilization moves the
-convolutional enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$,
-which is the same dissociation Section~\ref{sec:stabilisation} reports for
-occupancy: the recipe does not restore the convolutional vocabulary.
+On the naive convolutional runs the mean enrichment is $R=\enrichVggCifarNaive$ on
+CIFAR-10 with \nOrbitSigVggCifarNaive{} of \nOrbitLayersVggCifar{} layers
+significant at the $5\%$ level, and $R=\enrichVggFmnNaive$ on Fashion-MNIST. The
+single most used orbit class carries \topOrbitMassVggCifarNaive{} of the filter
+mass against \topOrbitMassNullVggCifarNaive{} under the null.
+
+The effect is \emph{local}, and the distinction matters for how the result should
+be read. Enrichment is present in the early and middle convolutional layers and
+decays toward $R=1.00$ with depth, reaching \enrichVggCifarDeepest{} in the
+deepest convolutional layer of the naive CIFAR-10 network. This is a statement
+about where in a network the geometry concentrates, not a claim that ternary
+training restructures every layer: the output end of the stack shows little or no
+concentration beyond relabelling. Stabilization moves the mean convolutional
+enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$, which is the
+same dissociation Section~\ref{sec:stabilisation} reports for occupancy.
 
 The archetype cards are the mechanistic content of the collapse. A small set of
 edge, stripe and centre-blob detectors carries a large share of the mass, and

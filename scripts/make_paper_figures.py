@@ -1760,6 +1760,7 @@ REQUIRED_MACROS = (
     "enrichVggCifarNaive", "enrichVggFmnNaive", "enrichVggCifarStab",
     "enrichVggFmnStab", "nOrbitSigVggCifarNaive", "nOrbitLayersVggCifar",
     "topOrbitMassVggCifarNaive", "topOrbitMassNullVggCifarNaive",
+    "enrichVggCifarDeepest", "enrichLayerVggCifarDeepest",
     # spectra
     "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
     # generated sentences
@@ -1868,69 +1869,84 @@ def summary_plasticity(rc):
             f"${fp['acc']:.3f}$ at ${fp['rec']:.3f}$ for the best full-precision one")
 
 
-def summary_memory(rc):
+def kernel_case_facts(rc):
+    """The representative case and the largest batch, as one fact set."""
     recs, _ = _kernel_records(rc)
     case = _kernel_case(recs)
-    mem = [r for r in recs if r["mem_mb"] and case and
-           (r["family"], r["layer"]) == case]
-    if not mem:
-        return PENDING
-
-    def find(*keys):
-        for r in mem:
-            if any(k in r["impl"].lower() for k in keys):
-                return r["mem_mb"]
+    if not case:
         return None
-    packed = find("packed", "ternary", "triton")
-    ref = find("fp16", "half")
-    if packed is None:
+    sub = [r for r in recs if (r["family"], r["layer"]) == case]
+    timed = [r for r in sub if r["lat_us"] and r["batch"]]
+    if not timed:
+        return None
+    batch = max(r["batch"] for r in timed)
+    at = [r for r in timed if r["batch"] == batch]
+    tern = [r for r in at if _is_ternary(r["impl"])]
+    ref = [r for r in at if "fp16" in str(r["impl"]).lower()
+           or "bf16" in str(r["impl"]).lower()]
+    fp32 = [r for r in at if "fp32" in str(r["impl"]).lower()]
+    mem_tern = [r["mem_mb"] for r in sub if _is_ternary(r["impl"]) and r["mem_mb"]]
+    mem_ref = [r["mem_mb"] for r in sub
+               if ("fp16" in str(r["impl"]).lower()) and r["mem_mb"]]
+    mem_fp32 = [r["mem_mb"] for r in sub
+                if ("fp32" in str(r["impl"]).lower()) and r["mem_mb"]]
+
+    def best(rows, key):
+        vals = [r.get(key) for r in rows if r.get(key)]
+        return min(vals) if key == "lat_us" and vals else (max(vals) if vals else None)
+    facts = {
+        "layer": case[1],
+        "batch": batch,
+        "lat_tern": best(tern, "lat_us"),
+        "lat_ref": best(ref, "lat_us"),
+        "lat_fp32": best(fp32, "lat_us"),
+        "mb_tern": min(mem_tern) if mem_tern else None,
+        "mb_ref": min(mem_ref) if mem_ref else None,
+        "mb_fp32": min(mem_fp32) if mem_fp32 else None,
+        "gbps_tern": best(tern, "gbps"),
+        "gbps_ref": best(ref, "gbps"),
+    }
+    return facts
+
+
+def summary_memory(rc):
+    f = kernel_case_facts(rc)
+    if not f or f["mb_tern"] is None:
         return PENDING
-    if ref is None:
-        return f"The packed ternary weight table occupies ${packed:.2f}$ MB"
-    return (f"The packed ternary weight table occupies ${packed:.2f}$ MB against "
-            f"${ref:.2f}$ MB for the FP16 copy, a ${ref / packed:.2f}\\times$ "
-            f"reduction")
+    layer = _short_layer(f["layer"])
+    if f["mb_ref"]:
+        return (f"At batch {int(f['batch'])} on \\texttt{{{tex(layer)}}} the packed ternary "
+                f"weight table occupies ${f['mb_tern']:.2f}$ MB against ${f['mb_ref']:.2f}$ MB "
+                f"for the FP16 copy and ${f['mb_fp32']:.2f}$ MB at FP32, "
+                f"${f['mb_ref'] / f['mb_tern']:.2f}\\times$ and "
+                f"${f['mb_fp32'] / f['mb_tern']:.2f}\\times$ reductions")
+    return (f"On \\texttt{{{tex(layer)}}} the packed ternary weight table occupies "
+            f"${f['mb_tern']:.2f}$ MB")
 
 
 def summary_latency(rc):
-    recs, _ = _kernel_records(rc)
-    case = _kernel_case(recs)
-    timed = [r for r in recs if r["lat_us"] and r["batch"] and case and
-             (r["family"], r["layer"]) == case]
-    if not timed:
+    f = kernel_case_facts(rc)
+    if not f or f["lat_tern"] is None or f["lat_ref"] is None:
         return PENDING
-    big = max(timed, key=lambda r: r["batch"])
-    same = [r for r in timed if r["batch"] == big["batch"]]
-    ref = [r for r in same if "fp16" in r["impl"].lower() or "half" in r["impl"].lower()]
-    tern = [r for r in same if any(k in r["impl"].lower()
-                                  for k in ("packed", "ternary", "triton"))]
-    if not ref or not tern:
-        return (f"At batch {int(big['batch'])} the fastest measured path is "
-                f"\\texttt{{{tex(big['impl'])}}} at ${big['lat_us']:.1f}$ $\\mu$s")
-    t = min(r["lat_us"] for r in tern)
-    f = min(r["lat_us"] for r in ref)
-    ratio = f / t
+    layer = _short_layer(f["layer"])
     units = "$\\mu$s"
+    ratio = f["lat_ref"] / f["lat_tern"]
     if ratio >= 1.0:
-        return (f"at batch {int(big['batch'])} the packed path takes ${t:.1f}$ {units} "
-                f"against ${f:.1f}$ {units} for FP16, so it is ${ratio:.2f}\\times$ faster")
-    return (f"at batch {int(big['batch'])} the packed path takes ${t:.1f}$ {units} "
-            f"against ${f:.1f}$ {units} for FP16, so it is ${1 / ratio:.2f}\\times$ slower")
+        return (f"on \\texttt{{{tex(layer)}}} at batch {int(f['batch'])} the packed path "
+                f"takes ${f['lat_tern']:.1f}$ {units} against ${f['lat_ref']:.1f}$ {units} "
+                f"for FP16, ${ratio:.2f}\\times$ faster")
+    return (f"on \\texttt{{{tex(layer)}}} at batch {int(f['batch'])} the packed path "
+            f"takes ${f['lat_tern']:.1f}$ {units} against ${f['lat_ref']:.1f}$ {units} "
+            f"for FP16 and ${f['lat_fp32']:.1f}$ {units} at FP32, so it is "
+            f"${1 / ratio:.2f}\\times$ slower than FP16 and "
+            f"${float(f['lat_tern']) / float(f['lat_fp32']):.2f}\\times$ slower than FP32")
 
 
 def summary_bandwidth(rc):
-    """Achieved weight bandwidth for the packed path and its FP16 reference."""
-    recs, _ = _kernel_records(rc)
-    case = _kernel_case(recs)
-    sub = [r for r in recs if case and (r["family"], r["layer"]) == case]
-    if not sub:
-        return PENDING, PENDING
-    def best(pred):
-        vals = [r.get("gbps") for r in sub if pred(r["impl"]) and r.get("gbps")]
-        return max(vals) if vals else None
-    tern = best(_is_ternary)
-    ref = best(lambda n: "fp16" in str(n).lower() or "bf16" in str(n).lower())
-    return (tern, ref)
+    f = kernel_case_facts(rc)
+    if not f or f["gbps_tern"] is None or f["gbps_ref"] is None:
+        return None, None
+    return f["gbps_tern"], f["gbps_ref"]
 
 
 def summary_crossover(rc):
@@ -2156,6 +2172,13 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
                     if t1n:
                         ctx[f"topOrbitMassNull{ftag}{tag}{_rung_macro(rung)}"] = fnum(
                             float(np.mean(t1n)), ".4f")
+                    if ds == "cifar10" and fam == "vgg11" and rung == "naive":
+                        ordered = sorted(sub, key=lambda o: _layer_order(o["layer"]))
+                        deep = [o for o in ordered if o["enrich"] is not None]
+                        if deep:
+                            ctx["enrichVggCifarDeepest"] = fnum(deep[-1]["enrich"], ".3f")
+                            ctx["enrichLayerVggCifarDeepest"] = (
+                                f"\\texttt{{{tex(_short_layer(deep[-1]['layer']))}}}")
 
     # generated prose sentences for the receipt-backed findings
     ctx["hessSummary"] = summary_hessian(rc)
