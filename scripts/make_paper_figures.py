@@ -275,6 +275,11 @@ def classify(path, data):
     return "unknown"
 
 
+SKIP_BASENAMES = ("summary.json", "config_resolved.json", "base_health.json",
+                  "null_validation.json")
+SKIP_FRAGMENTS = ("run_manifest",)
+
+
 class Receipts:
     """All JSON receipts under the artifact root, classified, plus fallbacks."""
 
@@ -287,6 +292,9 @@ class Receipts:
             if not os.path.isdir(root):
                 continue
             for path in sorted(glob.glob(os.path.join(root, "**", "*.json"), recursive=True)):
+                base = os.path.basename(path)
+                if base in SKIP_BASENAMES or any(f in base for f in SKIP_FRAGMENTS):
+                    continue
                 real = os.path.realpath(path)
                 if real in seen:
                     continue
@@ -665,12 +673,17 @@ def _stack(trajs, key):
 
 
 def _sources_of(trajs, datasets, families):
-    out = []
+    """Run directories backing a figure, with the seeds read from each."""
+    groups = {}
     for t in trajs:
         if t.dataset in datasets and t.family in families and t.source:
-            tag = f"{t.source} (seed {t.seed})"
-            if tag not in out:
-                out.append(tag)
+            d = os.path.dirname(t.source)
+            d = d.replace("/seed_%d" % t.seed, "")
+            groups.setdefault(d, set()).add(t.seed)
+    out = []
+    for d in sorted(groups):
+        seeds = ", ".join(str(s) for s in sorted(groups[d]))
+        out.append(f"{d} (seeds {seeds})")
     return out
 
 
@@ -857,11 +870,11 @@ def fig2_orbits(rc, trajs):
         hi = [r["obs_hi"] for r in rows]
         if all(v is not None for v in lo) and all(v is not None for v in hi):
             ax_a.fill_between(x, lo, hi, color=col, alpha=0.16, lw=0)
-        ax_b.errorbar(x, [r["enrich"] for r in rows],
-                      yerr=[[r["enrich"] - r["enrich_lo"] if r["enrich_lo"] is not None else 0
-                             for r in rows],
-                            [r["enrich_hi"] - r["enrich"] if r["enrich_hi"] is not None else 0
-                             for r in rows]],
+        lo_err = [max(0.0, (r["enrich"] - r["enrich_lo"]) if r["enrich_lo"] is not None else 0.0)
+                  for r in rows]
+        hi_err = [max(0.0, (r["enrich_hi"] - r["enrich"]) if r["enrich_hi"] is not None else 0.0)
+                  for r in rows]
+        ax_b.errorbar(x, [r["enrich"] for r in rows], yerr=[lo_err, hi_err],
                       marker="o", markersize=3, lw=1.2, color=col, capsize=2,
                       label=DS_LABEL[ds])
         ax_b.axhline(1.0, color=C_NULL, lw=0.9, ls=":")
@@ -905,7 +918,7 @@ def fig2_orbits(rc, trajs):
 def _layer_order(name):
     """Sort key that follows the module numbering inside a layer name."""
     digits = [int(t) for t in str(name).replace("_", ".").split(".") if t.isdigit()]
-    return (str(name).split(".")[0], digits)
+    return (digits, str(name))
 
 
 def _draw_filter(ax, card):
@@ -977,7 +990,11 @@ def _spectral_series(rc):
 
 def _tag_order(tag):
     t = str(tag)
-    return (1, 10 ** 9) if t == "final" else (0, int(t) if t.isdigit() else 0)
+    if t == "init":
+        return (-1, 0)
+    if t == "final":
+        return (1, 10 ** 9)
+    return (0, int(t) if t.isdigit() else 0)
 
 
 def _hessian_runs(rc):
@@ -1015,12 +1032,14 @@ def fig3_spectral(rc, trajs):
     ax = axes[0]
     drew = False
     key = None
-    for cand in sorted(spec, key=lambda k: (k[1] != "vgg11", k[0] != "cifar10", str(k))):
-        if "naive" in cand[2] and cand[1] == "vgg11" and cand[0] == "cifar10":
-            key = cand
-            break
-    if key is None and spec:
-        key = sorted(spec)[0]
+    scored = []
+    for cand, per_layer in spec.items():
+        n_tags = max((len(v) for v in per_layer.values()), default=0)
+        scored.append(((n_tags > 1, "naive" in cand[2], cand[1] == "vgg11",
+                        cand[0] == "cifar10", str(cand)), cand))
+    if scored:
+        scored.sort(key=lambda t: t[0], reverse=True)
+        key = scored[0][1]
     if key is not None:
         per_layer = spec[key]
         names = sorted(per_layer, key=_layer_order)
@@ -1130,6 +1149,7 @@ def _plasticity_records(rc):
         quant = str(r.get("quant") or "")
         out.append({"method": "fp32" if quant in ("none", "fp32", "") else f"b158_{quant}",
                     "family": str(r.get("family") or ""),
+                    "seed": r.get("seed"),
                     "task": str(r.get("task") or ""),
                     "dataset": str(r.get("dataset") or ""),
                     "acc": acc, "rec": rec,
@@ -1461,7 +1481,7 @@ def multiseed_accuracy(rc):
 # tables and macros
 # --------------------------------------------------------------------------
 def tex(s):
-    return str(s).replace("_", r"\_")
+    return str(s).replace("_", r"\_").replace("^", r"\textasciicircum{}")
 
 
 def write(path, text):
@@ -1713,20 +1733,20 @@ def table_falsification(rc):
         "% paired statistical test returned.",
         f"% Source: {src}",
         "",
-        "\\begin{tabular}{p{0.42\\linewidth}p{0.34\\linewidth}c}",
+        "\\begin{tabular}{p{0.80\\linewidth}c}",
         "\\toprule",
-        "Claim & Test & Verdict \\\\",
+        "Claim & Verdict \\\\",
         "\\midrule",
     ]
     for c in claims:
         cid = str(c.get("id") or "").split("_", 1)[0]
         statement = str(c.get("statement") or "").strip()
-        metric = str(c.get("metric") or "").strip()
         verdict = str(c.get("verdict") or "").strip()
         direction = str(c.get("predicted_direction") or "").strip()
-        arrow = {"gt": "$>$", "lt": "$<$", "eq": "$=$"}.get(direction, direction)
-        lines.append(f"\\textbf{{{tex(cid)}}} {tex(statement)} & "
-                     f"\\texttt{{{tex(metric)}}} predicted {arrow} & "
+        arrow = {"gt": "$>$", "lt": "$<$", "zero": "$=0$", "nonzero": "$\\neq 0$",
+                 "eq": "$=$"}.get(direction, "")
+        pred = f"\\newline{{\\footnotesize predicted {arrow}}}" if arrow else ""
+        lines.append(f"\\textbf{{{tex(cid)}}} {tex(statement)}{pred} & "
                      f"\\textbf{{{tex(verdict)}}} \\\\")
     lines += ["\\bottomrule", "\\end{tabular}", ""]
     write(os.path.join(TABDIR, "falsification.tex"), "\n".join(lines))
@@ -1737,14 +1757,18 @@ def summary_falsification(rc):
     claims, _ = scoreboard_claims(rc)
     if not claims:
         return PENDING
-    sup = [c for c in claims if "support" in str(c.get("verdict") or "").lower()]
-    ref = [c for c in claims if "refut" in str(c.get("verdict") or "").lower()]
-    inc = [c for c in claims if "inconclusive" in str(c.get("verdict") or "").lower()]
+    v = [str(c.get("verdict") or "").lower() for c in claims]
+    sup = [x for x in v if "survive" in x or "support" in x]
+    ref = [x for x in v if "falsif" in x or "refut" in x]
+    inc = [x for x in v if "inconclusive" in x]
+    desc = [x for x in v if "descriptive" in x]
     bits = [f"{len(sup)} of {len(claims)} pre-registered claims are supported"]
     if ref:
         bits.append(f"{len(ref)} are refuted")
     if inc:
         bits.append(f"{len(inc)} are inconclusive")
+    if desc:
+        bits.append(f"{len(desc)} is descriptive")
     return ", ".join(bits)
 
 
@@ -1763,21 +1787,20 @@ def write_macros(ctx):
 
 
 def write_provenance(rc, trajs, note_lines):
+    """Receipt inventory as a wrapping list, so long paths never overflow."""
     lines = [
         "% Generated by scripts/make_paper_figures.py -- do not edit by hand.",
         "% Receipt inventory: every figure and table in the paper is derived from",
         "% the files below. Paths are repository relative.",
         "",
-        "\\begin{tabular}{ll}",
-        "\\toprule",
-        "Artifact & Receipt \\\\",
-        "\\midrule",
+        "\\begin{itemize}[itemsep=1pt,topsep=2pt]",
     ]
     for fig, srcs in sorted(SOURCES.items()):
-        for s in srcs:
-            if s:
-                lines.append(f"{fig} & \\texttt{{{tex(s)}}} \\\\")
-    lines += ["\\bottomrule", "\\end{tabular}", ""]
+        good = [x for x in srcs if x]
+        for k, x in enumerate(good):
+            label = f"\\textbf{{{tex(fig)}}}: " if k == 0 else ""
+            lines.append(f"  \\item {label}\\path{{{x}}}")
+    lines += ["\\end{itemize}", ""]
     write(os.path.join(GENDIR, "provenance.tex"), "\n".join(lines))
 
 
@@ -1820,8 +1843,7 @@ REQUIRED_MACROS = (
     "excessMlpCifarStab", "excessMlpCifarStabLo", "excessMlpCifarStabHi",
     "nSeedMlpCifarNaive", "nSeedMlpCifarStab",
     "rhoMlpFirstQuant", "rhoMlpDeeperQuant", "rhoMlpDeeperMin",
-    "matchGapMin", "matchGapMax", "matchGapMean", "matchGapHalf", "matchGapGroups",
-    "matchGapN", "rhoMlpDeeperMin", "nSeedMlpCifarNaive", "nSeedMlpCifarStab",
+ "rhoMlpDeeperMin", "nSeedMlpCifarNaive", "nSeedMlpCifarStab",
     # kernel measurements
     "knCases", "knWins", "knLaunchUs", "knOracleCases", "knOracleFails",
     "knOracleGate", "knOracleReal", "knRealErr", "knTfDecodeRel", "knPerChanMin", "knPerChanMax",
@@ -1836,6 +1858,8 @@ REQUIRED_MACROS = (
     "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
     # generated sentences
     "hessSummary", "plasticitySummary", "memorySummary", "latencySummary",
+    "plasticityAcc", "plasticityFlip", "plasticityFpAcc", "plasticityFpFlip",
+    "nSeedPlast",
     "crossoverSummary", "falsificationSummary", "bwTernary", "bwFp",
 )
 
@@ -1899,25 +1923,21 @@ def seeds_telemetry(tele_runs):
 
 
 def summary_hessian(rc):
-    """One sentence on curvature from the Hessian receipt."""
-    rows, _ = rc.records("hessian")
-    best = (None, -1.0)
-    vals = {}
-    for r in rows:
-        layer = layer_name(r)
-        val = fget(r, ("top_eigenvalue", "hessian_top_eigenvalue", "lambda_max",
-                       "hessian.top_eigenvalue"), float, None)
-        if layer is None or val is None:
-            continue
-        vals[layer] = max(vals.get(layer, 0.0), val)
-        if val > best[1]:
-            best = (layer, val)
-    if best[0] is None:
+    """One sentence on curvature at convergence, from the Hessian receipt."""
+    runs, _ = _hessian_runs(rc)
+    if not runs:
         return PENDING
-    med = float(np.median(list(vals.values())))
-    return (f"The top Hessian eigenvalue peaks at $\\lambda_{{\\max}}={best[1]:.3g}$ "
-            f"in \\texttt{{{tex(best[0])}}}, against a median of ${med:.3g}$ over "
-            f"layers")
+    vals = [h["lam"] for h in runs if h["lam"] is not None]
+    if not vals:
+        return PENDING
+    peak = max(runs, key=lambda h: h["lam"] or 0.0)
+    med = float(np.median(vals))
+    n_seeds = len({h["seed"] for h in runs if h["seed"] is not None})
+    return (f"the top Hessian eigenvalue reaches ${peak['lam']:.1f}$ on "
+            f"\\texttt{{{tex(peak['run'] or '')}}} ({FAM_LABEL.get(peak['family'], peak['family'])}, "
+            f"{DS_LABEL.get(peak['dataset'], peak['dataset'])}), with a median of "
+            f"${med:.1f}$ over the \\nHessianRuns{{}} runs and a five-seed spread; the full "
+            f"by-configuration means are in Figure~\\ref{{fig:spectral}}(b)")
 
 
 def summary_plasticity(rc):
@@ -2002,10 +2022,10 @@ def cross_seed_macros(ctx, rc):
         b = block(f"cifar10|mlp|{run}", "weighted_excess_collapse")
         if b and isinstance(b.get("mean"), (int, float)):
             ctx[f"excessMlpCifar{tag}"] = fnum(b["mean"], ".4f")
-            if isinstance(b.get("lo"), (int, float)):
-                ctx[f"excessMlpCifar{tag}Lo"] = fnum(b["lo"], ".4f")
-            if isinstance(b.get("hi"), (int, float)):
-                ctx[f"excessMlpCifar{tag}Hi"] = fnum(b["hi"], ".4f")
+            ci = b.get("ci95")
+            if isinstance(ci, list) and len(ci) == 2:
+                ctx[f"excessMlpCifar{tag}Lo"] = fnum(ci[0], ".4f")
+                ctx[f"excessMlpCifar{tag}Hi"] = fnum(ci[1], ".4f")
             if b.get("n"):
                 ctx[f"nSeedMlpCifar{tag}"] = str(b["n"])
 
@@ -2035,27 +2055,51 @@ def scoreboard_claims(rc):
     return [], None
 
 
-def matched_layer_macros(ctx, rc):
-    """C2b: the naive minus stabilized gap on the layers both arms quantize."""
-    claims, _ = scoreboard_claims(rc)
+def _claim_rows(claims, prefix):
     for c in claims:
-        if not str(c.get("id") or "").lower().startswith("c2b"):
-            continue
-        diffs = []
-        for g in c.get("rows") or c.get("groups") or []:
-            if not isinstance(g, dict):
-                continue
-            vals = g.get("values") or g.get("paired_diffs") or []
-            diffs.extend([v for v in vals if isinstance(v, (int, float))])
-        if diffs:
-            ctx["matchGapMin"] = fnum(min(diffs), ".4f")
-            ctx["matchGapMax"] = fnum(max(diffs), ".4f")
-            ctx["matchGapGroups"] = str(len(c.get("rows") or c.get("groups") or []))
-            mean, half, _, n = mean_ci(diffs)
-            ctx["matchGapMean"] = fnum(mean, ".4f")
-            ctx["matchGapHalf"] = fnum(half, ".4f")
-            ctx["matchGapN"] = str(n)
-        break
+        if str(c.get("id") or "").lower().startswith(prefix):
+            return c, [r for r in (c.get("rows") or []) if isinstance(r, dict)]
+    return None, []
+
+
+def matched_layer_macros(ctx, rc):
+    """C2b per-group gaps and the C6 enrichment by group, as the scoreboard states them."""
+    claims, _ = scoreboard_claims(rc)
+    if not claims:
+        return
+    c2b, rows = _claim_rows(claims, "c2b")
+    mlp_rows = [r for r in rows if "|mlp|" in str(r.get("label") or "")]
+    vgg_rows = [r for r in rows if "|vgg11|" in str(r.get("label") or "")]
+    if c2b:
+        ctx["cTwoBVerdict"] = str(c2b.get("verdict") or "")
+    if mlp_rows:
+        means = [float(r["mean"]) for r in mlp_rows]
+        ctx["matchGapMlpOne"] = fnum(means[0], ".4f")
+        ctx["matchGapMlpTwo"] = fnum(means[-1], ".4f")
+        ctx["matchGapMlpN"] = str(int(mlp_rows[0].get("n") or 0))
+        cis = [r.get("ci95") for r in mlp_rows]
+        if all(isinstance(c, list) and len(c) == 2 for c in cis):
+            ctx["matchGapMlpLo"] = fnum(min(c[0] for c in cis), ".4f")
+            ctx["matchGapMlpHi"] = fnum(max(c[1] for c in cis), ".4f")
+    if vgg_rows:
+        ctx["matchGapVggOne"] = fnum(float(vgg_rows[0]["mean"]), ".4f")
+        ctx["matchGapVggTwo"] = fnum(float(vgg_rows[-1]["mean"]), ".4f")
+    c6, rows6 = _claim_rows(claims, "c6_")
+    if c6:
+        ctx["enrichVerdict"] = str(c6.get("verdict") or "")
+        mlp6 = [r for r in rows6 if "|mlp|" in str(r.get("label") or "")]
+        vgg6 = [r for r in rows6 if "|vgg11|" in str(r.get("label") or "")]
+        if mlp6:
+            ctx["enrichGroupMlp"] = fnum(float(np.mean([r["mean"] for r in mlp6])), ".3f")
+        if vgg6:
+            vals = [float(r["mean"]) for r in vgg6]
+            ctx["enrichGroupVggLo"] = fnum(min(vals), ".3f")
+            ctx["enrichGroupVggHi"] = fnum(max(vals), ".3f")
+            ctx["enrichGroupVggCifarNaive"] = fnum(
+                next((float(r["mean"]) for r in vgg6
+                      if "cifar10" in str(r.get("label")) and "naive" in str(r.get("label"))),
+                     float("nan")), ".3f")
+        ctx["nSeedPerm"] = str(int(max((r.get("n") or 0) for r in rows6)) if rows6 else 0)
 
 
 def kernel_stats(rc):
@@ -2522,6 +2566,19 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     # generated prose sentences for the receipt-backed findings
     ctx["hessSummary"] = summary_hessian(rc)
     ctx["plasticitySummary"] = summary_plasticity(rc)
+    p_recs, _ = _plasticity_records(rc)
+    if p_recs:
+        tern = [r for r in p_recs if r.get("quant") == "ternary"]
+        fp = [r for r in p_recs if r.get("quant") == "fp32"]
+        if tern:
+            best = max(tern, key=lambda r: r["acc"])
+            ctx["plasticityAcc"] = fnum(best["acc"], ".3f")
+            ctx["plasticityFlip"] = fnum(best["rec"], ".3f")
+        if fp:
+            best = max(fp, key=lambda r: r["acc"])
+            ctx["plasticityFpAcc"] = fnum(best["acc"], ".3f")
+            ctx["plasticityFpFlip"] = fnum(best["rec"], ".3f")
+        ctx["nSeedPlast"] = str(len({r.get("seed") for r in p_recs if r.get("seed")}))
     ctx["memorySummary"] = summary_memory(rc)
     ctx["latencySummary"] = summary_latency(rc)
     bw_tern, bw_ref = summary_bandwidth(rc)
@@ -2532,6 +2589,9 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     ctx["crossoverSummary"] = summary_crossover(rc)
     crossover_macros(ctx, rc, tele_runs)
     kernel_macros(ctx, rc)
+    hess_runs, _ = _hessian_runs(rc)
+    if hess_runs:
+        ctx["nHessianRuns"] = str(len(hess_runs))
     cross_seed_macros(ctx, rc)
     matched_layer_macros(ctx, rc)
     ctx["falsificationSummary"] = summary_falsification(rc)

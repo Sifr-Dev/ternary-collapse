@@ -75,11 +75,13 @@ count that a layer fails to use, the stabilized arm reports
 $\excessMlpCifarStab$ against $\excessMlpCifarNaive$ for the naive arm, but it
 also leaves its first and last layers in FP32, so it declines to quantize the one
 layer where the collapse lives. Restricted to the layers both arms
-quantize, the naive-minus-stabilized gap is $\matchGapMin$ to $\matchGapMax$, which
-is indistinguishable from zero. We therefore report the apparent stabilization
-advantage as a quantization-scope artifact rather than a property of the
-hysteresis dead-zone or the schedule, and we keep the mechanism behind the
-first-layer concentration an open question under test.
+quantize, the naive-minus-stabilized gap on the dense network is
+$\matchGapMlpOne$ and $\matchGapMlpTwo$ over \matchGapMlpN{} seeds with every
+95\% interval spanning zero, and the matched-layer claim is inconclusive overall.
+We therefore report the apparent stabilization advantage as a quantization-scope
+artifact rather than a property of the hysteresis dead-zone or the schedule, and
+we keep the mechanism behind the first-layer concentration an open question under
+test.
 
 We then trace the representation through spectral geometry, Hessian curvature and
 a plasticity frontier, and quantify what the collapse would buy a packed ternary
@@ -355,7 +357,7 @@ competitive on the task.
 95\% Student-$t$ interval. FP32 peak against naive and stabilized b1.58, with
 the stabilized minus FP32 difference.}
 \label{tab:main}
-\input{generated/tables/main_results.tex}
+\resizebox{\linewidth}{!}{\input{generated/tables/main_results.tex}}
 \end{table}
 
 \begin{table}[t]
@@ -433,7 +435,7 @@ $\Delta H=\Hnull-\Hemp$ in bits, and $p_{\min}$ the smallest per-layer one-sided
 parametric-bootstrap $p$. Rows are generated from the receipts and never edited
 by hand.}
 \label{tab:collapse}
-\input{generated/tables/collapse_telemetry.tex}
+\resizebox{\linewidth}{!}{\input{generated/tables/collapse_telemetry.tex}}
 \end{table}
 
 \subsection{The collapse is carried by one layer}
@@ -464,7 +466,7 @@ against the matched-sparsity i.i.d.\ null, $\Delta H=\Hnull-\Hemp$ in bits, and
 $p_{\min}$ the smallest per-layer one-sided parametric-bootstrap $p$. Every row
 is generated from the receipt and never edited by hand.}
 \label{tab:collapse}
-\input{generated/tables/collapse_telemetry.tex}
+\resizebox{\linewidth}{!}{\input{generated/tables/collapse_telemetry.tex}}
 \end{table}
 
 \subsection{Width and quantization scope, not weight sharing}
@@ -504,15 +506,23 @@ naive arm over \nSeedMlpCifarNaive{} seeds. Read alone that looks like the
 stabilization recipe protecting combinatorial diversity, and it is not.
 
 Because the recipe leaves its first and last layers in FP32, the two arms do not
-quantize the same layers, so the comparison is not matched. Restricted to the
-layers both arms quantize, the naive-minus-stabilized gap over
-\matchGapGroups{} dataset and architecture groups is $\matchGapMin$ to
-$\matchGapMax$ with a mean of $\matchGapMean \pm \matchGapHalf$ over \matchGapN{}
-paired differences, which is indistinguishable from zero. The stabilization
-advantage on collapse is entirely accounted for by declining to quantize the
-layer where the collapse occurs. We state this as a refutation rather than a
-refinement: the correct statement is not that the stabilization bundle preserves
-filter diversity, but that it avoids the one place where diversity is lost.
+quantize the same layers, so the comparison is not matched. The matched-layer
+claim, restricted to the layers both arms quantize, returns an inconclusive
+overall verdict (\cTwoBVerdict) and the per-group numbers say why. On the dense
+MLP the naive-minus-stabilized gap over \matchGapMlpN{} paired seeds is
+\matchGapMlpOne{} on CIFAR-10 and \matchGapMlpTwo{} on Fashion-MNIST, with every
+95\% interval spanning zero between \matchGapMlpLo{} and \matchGapMlpHi: there
+is no difference once the two arms are compared on the same layers, so the
+stabilization advantage on the dense network is entirely accounted for by
+declining to quantize the layer where the collapse occurs. On the convolutional
+groups a gap does survive on the shared layers, \matchGapVggOne{} and
+\matchGapVggTwo, and that is the expected consequence of the same scope argument:
+in VGG-11 the collapsing convolutional layers remain inside the quantized set
+for both arms. We state this as a refutation rather than a refinement. For the
+dense network the correct statement is not that the stabilization bundle
+preserves filter diversity, but that it avoids the one place where diversity is
+lost, and the convolutional residual is a difference between layers that remain
+quantized, not a protective effect of the recipe.
 
 We attribute no mechanism for the collapse itself to hysteresis, and the
 candidate cause remains under test rather than asserted. The falsification arm
@@ -536,41 +546,44 @@ a different and sharper question: given the exact multiset of values in every
 filter, does the layer place them in a smaller set of orbit classes than a random
 relabelling of the nine spatial positions would? The permutation keeps each
 filter's composition and the layer's per-position marginals, so it isolates
-learned geometry rather than sparsity. Figure~\ref{fig:orbits} reports both the
-orbit classes occupied and the enrichment ratio, the null's orbit count over the
-observed one, which exceeds one when the layer concentrates.
+learned geometry rather than sparsity. Figure~\ref{fig:orbits} reports the orbit
+classes occupied and the enrichment ratio, the null's orbit count over the
+observed one, which exceeds one when the layer concentrates. This probe covers
+\nSeedPerm{} seeds (42, 137, 256), fewer than the occupancy analysis, and the
+enrichment ratios below are three-seed means.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig2_d4_orbits.pdf}
 \caption{$D_4$ orbit structure of the learned ternary filters for the naive
-b1.58\ runs. (a) Orbit classes occupied per convolutional layer against the mean
-of the spatial-permutation null; the shaded band is the filter-bootstrap 95\
-percent interval on the observed count. (b) Enrichment ratio $R$, the null's
-mean orbit count over the observed one, with its 95\ percent interval; the
-dotted line is $R=1$, no concentration beyond relabelling. Bottom: the dominant
-filter archetypes, drawn as $3\times3$ ternary grids (red positive, blue
-negative, white zero) labelled with their share of the layer's filter mass.}
+b1.58\ runs, three seeds. (a) Orbit classes occupied per convolutional layer
+against the mean of the spatial-permutation null; the shaded band is the
+filter-bootstrap 95\ percent interval on the observed count. (b) Enrichment ratio
+$R$, the null's mean orbit count over the observed one, with its 95\ percent
+interval; the dotted line is $R=1$, no concentration beyond relabelling. Bottom:
+the dominant filter archetypes, drawn as $3\times3$ ternary grids (red positive,
+blue negative, white zero) labelled with their share of the layer's filter mass.}
 \label{fig:orbits}
 \end{figure}
 
-On the naive convolutional runs the mean enrichment is $R=\enrichVggCifarNaive$ on
-CIFAR-10 with \nOrbitSigVggCifarNaive{} of \nOrbitLayersVggCifar{} layers
-significant at the $5\%$ level, and $R=\enrichVggFmnNaive$ on Fashion-MNIST. The
-single most used orbit class carries \topOrbitMassVggCifarNaive{} of the filter
-mass against \topOrbitMassNullVggCifarNaive{} under the null.
+The network-wide claim fails and the local one holds, and both matter. Across the
+six dataset, architecture and arm cells the enrichment claim is inconclusive
+(\enrichVerdict): the dense MLP sits at $R=\enrichGroupMlp$, indistinguishable
+from one, while the convolutional cells run from $\enrichGroupVggLo$ to
+$\enrichGroupVggHi$ with the naive CIFAR-10 network at
+$R=\enrichGroupVggCifarNaive$. So $D_4$ orbit concentration is a convolutional
+layer effect, not a statement about ternary networks in general, and we do not
+claim it for the dense family.
 
-The effect is \emph{local}, and the distinction matters for how the result should
-be read. Enrichment is present in the early and middle convolutional layers and
-decays toward $R=1.00$ with depth, reaching \enrichVggCifarDeepest{} in the
-deepest convolutional layer of the naive CIFAR-10 network. This is a statement
-about where in a network the geometry concentrates, not a claim that ternary
-training restructures every layer: the output end of the stack shows little or no
-concentration beyond relabelling. The stabilized arm, which quantizes a subset of
-these layers rather than a different one, moves the mean convolutional
-enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$, a change we do
-not interpret: the arms quantize different layer sets, so the comparison inherits
-the same scope confound Section~\ref{sec:stabilisation} identifies.
+Within the convolutional stack the effect is also local in depth. Enrichment is
+present in the early and middle convolutional layers and decays toward
+$R=1.00$, reaching \enrichVggCifarDeepest{} in
+\enrichLayerVggCifarDeepest{}, the deepest convolutional layer of the naive
+CIFAR-10 network. The stabilized arm, which quantizes a subset of these layers
+rather than a different one, moves the mean convolutional enrichment to
+$R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$, a change we do not interpret:
+the arms quantize different layer sets, so the comparison inherits the same scope
+confound Section~\ref{sec:stabilisation} identifies.
 
 The archetype cards are the mechanistic content of the collapse. A small set of
 edge, stripe and centre-blob detectors carries a large share of the mass, and
@@ -590,16 +603,17 @@ learned representation. Three quantities are tracked. The \emph{effective rank}
 is the SVD entropy of the centred penultimate feature matrix, a scale-free
 measure of how many directions the representation actually uses. The
 \emph{top Hessian eigenvalue} measures the curvature of the loss surface around
-the converged weights, layer by layer. The \emph{sign-flip rate} is the fraction
-of ternary weights that change value between epochs.
+the converged weights. The \emph{sign-flip rate} is the fraction of ternary
+weights that change value between epochs. The spectral and Hessian probes each
+cover five seeds (\nHessianRuns{} runs in the Hessian receipt).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig3_spectral_curvature.pdf}
-\caption{Spectral geometry and curvature. (a) Effective rank of the penultimate
-feature representation through training. (b) Largest Hessian eigenvalue by
-depth. (c) Sign-flip rate, the fraction of weights that change ternary value per
-epoch, across depth and training.}
+\caption{Spectral geometry and curvature. (a) Effective rank of the quantized
+weight matrices across checkpoints of one run. (b) Largest Hessian eigenvalue by
+configuration, mean over five seeds. (c) Sign-flip rate, the fraction of
+ternary weights that change value per epoch, across depth and training.}
 \label{fig:spectral}
 \end{figure}
 
@@ -608,38 +622,47 @@ quantized weights have frozen, so further training cannot reshape the filter
 vocabulary even while the latent weights keep moving. The curvature locates the
 basin a collapsed layer sits in: \hessSummary.
 
-The effective rank does not simply follow the pattern vocabulary, and the
-dissociation is worth stating plainly. On CIFAR-10 the naive ternary VGG-11 ends
-at an effective feature rank of \erankVggCifarNaive{} against \erankVggCifarFp{}
-for the FP32 peak, a difference of $\erankGapCifar$ in favour of the ternary run,
-and on Fashion-MNIST the corresponding difference is $\erankGapFmn$. Pattern
-collapse is therefore not feature-rank collapse: a layer can hold a small
-vocabulary of $3\times3$ filters while its features still span a subspace as
-large as, or larger than, the full-precision model's. The two failures are
-different, and only the first one is what the occupancy statistics measure.
+The effective rank does not simply follow the pattern vocabulary, and we report
+that as a refuted pre-registered claim rather than a finding in the expected
+direction. The claim was that ternary weights would show a \emph{lower} effective
+rank than FP32; it is falsified on every dataset and both architectures. On
+CIFAR-10 the naive ternary VGG-11 ends at an effective feature rank of
+\erankVggCifarNaive{} against \erankVggCifarFp{} for the FP32 peak, a difference
+of $\erankGapCifar$ in favour of the ternary run, and on Fashion-MNIST the
+corresponding difference is $\erankGapFmn$. Pattern collapse is therefore not
+rank collapse: a layer can hold a small vocabulary of $3\times3$ filters while
+its features still span a subspace as large as, or larger than, the
+full-precision model's. The two are different failures, and only the first one is
+what the occupancy statistics measure. The companion claim that ternary and
+full-precision models differ in curvature does survive, so the geometry is not
+unchanged by quantization, it just changes in the opposite direction to the one
+the low-rank intuition predicted.
 
 \subsection{The accuracy versus plasticity-loss frontier}
 \label{sec:plasticity}
 
-Collapse is not free even when it does not cost accuracy in distribution. Under
-a distribution shift the layer must adapt, and a frozen ternary vocabulary is a
-handicap: the filters it can reach are the ones it already uses.
-Figure~\ref{fig:plasticity} plots adaptation accuracy after shift against
-flip-rate recovery, the extent to which the layer resumes changing ternary
-values. The frontier separates the two weight-sharing regimes and the two
-precisions: \plasticitySummary.
+Collapse need not cost accuracy in distribution, and the question is what it
+costs out of it. Under a distribution shift a layer must adapt, and a ternary
+vocabulary can only reach the patterns it already uses. Figure~\ref{fig:plasticity}
+plots adaptation accuracy after shift against the flip rate, the fraction of
+ternary weights that change during adaptation. This probe is descriptive and
+covers a single seed, 42, so the numbers below describe one trained pair per
+configuration and are not population estimates: the best ternary configuration
+reaches adaptation accuracy $\plasticityAcc$ at a flip rate of $\plasticityFlip$,
+against $\plasticityFpAcc$ at $\plasticityFpFlip$ for the best full-precision
+one. The pre-registered claim here is descriptive rather than directional, and we
+do not convert a single-seed ordering into a claim about ternary plasticity in
+general.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.62\linewidth]{figures/fig4_plasticity_frontier.pdf}
-\caption{Plasticity under distribution shift. Each point is one warm-started
-adaptation probe (label permutation, five-class subset, or additive input
-noise); the horizontal axis is the fraction of ternary weights that changed
-during adaptation, the vertical axis is (a) accuracy on the shifted task and
-(b) retention of the original task. Circles are the dense MLP, squares VGG-11;
-violet is b1.58 and grey full precision. A point far to the left adapted well
-without relearning its ternary vocabulary; a point in the upper right did
-both.}
+\caption{Plasticity under distribution shift, seed 42 only, descriptive. Each
+point is one warm-started adaptation probe (label permutation, five-class subset,
+or additive input noise); the horizontal axis is the fraction of ternary weights
+that changed during adaptation, the vertical axis is (a) accuracy on the shifted
+task and (b) retention of the original task. Circles are the dense MLP, squares
+VGG-11; violet is b1.58 and grey full precision.}
 \label{fig:plasticity}
 \end{figure}
 
@@ -757,11 +780,10 @@ only lists the fastest path is not a measurement.
 \section{Falsification audit}
 \label{sec:falsification}
 
-The claims of this paper were registered before the multi-seed analysis was run,
+The claims of this paper were registered before the multi-seed analysis ran,
 each with the direction it predicted and a paired test that could refute it.
-Table~\ref{tab:falsify} lists them with the verdicts the receipts returned, and
-\falsificationSummary. A claim that fails is reported as failed, and one of them
-did.
+Table~\ref{tab:falsify} lists all twelve with the verdicts the receipts returned,
+and \falsificationSummary. Three outcomes define what this paper can say.
 
 \begin{table}[t]
 \centering\small
@@ -769,29 +791,55 @@ did.
 statistic, and the verdict of the paired test. Generated from the scoreboard
 receipt; the statement text is the one registered before the runs completed.}
 \label{tab:falsify}
-\IfFileExists{generated/tables/falsification.tex}{\input{generated/tables/falsification.tex}}{\textit{receipt pending}}
+\IfFileExists{generated/tables/falsification.tex}{\resizebox{\linewidth}{!}{\input{generated/tables/falsification.tex}}}{\textit{receipt pending}}
 \end{table}
 
-\paragraph{The claim that did not survive.}
-The natural reading of the stabilization result, that the recipe protects
-combinatorial diversity, is refuted by its own matched-layer control. On the
-layers both arms quantize, the gap is $\matchGapMin$ to $\matchGapMax$, and the
-apparent protection comes from the recipe leaving the one collapsing layer in
-FP32 (Section~\ref{sec:stabilisation}). We report this in place of the
-dissociation between dense and convolutional families that an earlier draft
-carried, because the matched-layer test says the dissociation was an artifact of
-quantization scope.
+\paragraph{What was refuted.}
+Two claims are falsified and both are load-bearing. The claim that ternary
+weights have a \emph{lower} effective rank than FP32 is falsified: the naive
+ternary arm ends at a higher effective feature rank than the full-precision peak
+on every dataset and architecture, by $\erankGapCifar$ on CIFAR-10 VGG-11 and
+larger elsewhere (Section~\ref{sec:spectral}). Pattern collapse is therefore not
+rank collapse, and any argument that runs through low-rank structure is not
+available to us. The claim that the collapse magnitude is invariant to the
+dataset is falsified: excess collapse differs between CIFAR-10 and Fashion-MNIST,
+so the effect is data dependent and no single number characterizes it.
+
+\paragraph{What is inconclusive.}
+Three claims return an inconclusive overall verdict, and in each case the
+per-group numbers are what the paper reports. The matched-layer stabilization
+claim (\cTwoBVerdict) is the one discussed in
+Section~\ref{sec:stabilisation}: no gap on the dense network, a residual gap on
+the convolutional groups that remains consistent with quantization scope. The
+$D_4$ enrichment claim and its $\mathbb{Z}_2$ variant are inconclusive overall
+because they hold only for the convolutional cells, where the ratio runs from
+$\enrichGroupVggLo$ to $\enrichGroupVggHi$, and are indistinguishable from one
+for the dense family (Section~\ref{sec:orbitsemp}). The plasticity claim is
+descriptive rather than tested, and rests on a single seed.
+
+\paragraph{What holds, and how strongly.}
+Six claims survive: excess collapse beyond the matched-sparsity null; the naive
+arm collapsing more than the stabilized one, which must always be read with the
+scope explanation and the inconclusive matched-layer verdict beside it; the
+accuracy cost of naive quantization and its recovery by the stabilized arm; a
+differing Hessian curvature between ternary and full-precision models; and the
+learning-rate falsification arm, which finds that a learning-rate change alone
+does not account for the collapse. Evidence strength is not uniform across
+probes, and we name it wherever a claim rests on a probe rather than leave it
+implicit: the occupancy, spectral and Hessian analyses use five seeds, the
+spatial-permutation null uses three, and the plasticity probe uses seed 42 only.
+A seed-42 plasticity number is a description of one run, not a population
+estimate.
 
 \paragraph{Controls that hold.}
-The sparsity-only control is built into the null model rather than added
-afterwards: the matched-sparsity i.i.d.\ null draws each slice at the layer's own
-zero, positive and negative frequencies, so a layer that is merely sparse cannot
-show excess collapse. The seed control is the across-seed interval, which is
-reported wherever a claim rests on magnitude. The quantizer control is the
-deterministic standard quantizer applied to reloaded checkpoints, described in
-Section~\ref{sec:repro}. The pre-quantization activation-norm arm is the one
-control still pending, and it is the test that would identify the cause of the
-first-layer concentration; we make no causal claim in advance of it.
+The sparsity-only control is built into the null rather than added afterwards:
+the matched-sparsity i.i.d.\ null draws each slice at the layer's own zero,
+positive and negative frequencies, so a layer that is merely sparse cannot show
+excess collapse. The seed control is the across-seed interval, reported wherever
+a claim rests on magnitude. The quantizer control is the deterministic standard
+quantizer applied to reloaded checkpoints, described in Section~\ref{sec:repro}.
+The pre-quantization activation-norm arm is the test that would identify the
+cause of the first-layer concentration; we make no causal claim in advance of it.
 
 \section{Related work}
 \label{sec:related}
@@ -860,9 +908,9 @@ checkpoint reload.
 
 \paragraph{Receipts.}
 Every number in this paper is generated from a JSON receipt by
-\path{scripts/make_paper_figures.py}. Table~\ref{tab:provenance} lists the
-receipt behind each artifact, and each generated table carries its source path
-in a comment. The quantizer telemetry of a stabilized run depends on the
+\path{scripts/make_paper_figures.py}. The inventory below lists the receipt
+behind each artifact, and each generated table carries its source path in a
+comment. The quantizer telemetry of a stabilized run depends on the
 hysteresis dead-zone state, which is now a persistent buffer: a reloaded
 stabilized checkpoint reproduces its training-time quantized filters exactly,
 whereas the earliest committed checkpoints predate the fix and fall back to the
@@ -871,13 +919,13 @@ the reloaded telemetry reproduces the committed telemetry exactly on every
 layer; for the stabilized runs it agrees to within a few patterns per layer. The
 receipts record both values side by side rather than choosing silently.
 
-\begin{table}[t]
-\centering\small
-\caption{Receipt inventory. Every figure and table in this paper is derived from
-the files listed here.}
-\label{tab:provenance}
+\paragraph{Receipt inventory.}
+Every figure and table in this paper is derived from the files below; each
+generated table also carries its own source path in a comment at the top of the
+file.
+{\small
 \input{generated/provenance.tex}
-\end{table}
+}
 
 \paragraph{Code and data.}
 Quantization layers, the $3^9$ codec, the orbit canonicalizer and the null model
