@@ -158,12 +158,45 @@ def parametric_bootstrap_pvalue(m: int, probs: np.ndarray, u_obs: int, rng, n_bo
     }
 
 
+def flip_rates_from_metrics(run_dir: str, n_tail: int = 5) -> dict:
+    """Per-layer step sign-flip rate (sfr) of the trained quantized weights: the
+    last epoch's value and the mean over the last n_tail epochs, read from the
+    per-epoch telemetry the trainer wrote. Empty for FP32 runs."""
+    path = os.path.join(run_dir, "metrics.jsonl")
+    if not os.path.exists(path):
+        return {}
+    rows = []
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    rows.append(json.loads(line))
+    except Exception:
+        return {}
+    if not rows:
+        return {}
+    tail = rows[-n_tail:]
+    names = sorted(tail[-1].get("quant_telemetry", {}))
+    out = {}
+    for name in names:
+        last = tail[-1]["quant_telemetry"].get(name, {}).get("sfr")
+        vals = [r["quant_telemetry"][name]["sfr"] for r in tail
+                if name in r.get("quant_telemetry", {}) and "sfr" in r["quant_telemetry"][name]]
+        if last is None or not vals:
+            continue
+        out[name] = {"sfr_last": float(last), "sfr_tail_mean": float(np.mean(vals)),
+                     "n_tail_epochs": len(vals)}
+    return out
+
+
 def analyze_run(run_dir: str, n_boot: int, n_param: int, seed_offset: int):
     model, ck, cfg, dataset_name = load_run(run_dir)
     summary_path = os.path.join(run_dir, "summary.json")
     saved = {}
     if os.path.exists(summary_path):
         saved = json.load(open(summary_path)).get("final_quant_summary", {})
+    flips = flip_rates_from_metrics(run_dir)
     rng = np.random.default_rng(12345 + seed_offset)
 
     family = os.path.normpath(run_dir).split(os.sep)[-3]
@@ -201,7 +234,7 @@ def analyze_run(run_dir: str, n_boot: int, n_param: int, seed_offset: int):
             "zero_frac": float(m["zero_frac"]),
             "pos_frac": float(m["pos_frac"]),
             "neg_frac": float(m["neg_frac"]),
-            "all_zero_slice_frac": float(m["all_zero_slice_frac"]),
+            "dead_filter_frac": float(m["all_zero_slice_frac"]),
             "top1_mass": float(m["top_motifs"][0][1] / max(m["total_slices"], 1)) if m["top_motifs"] else 0.0,
             "top10_mass": float(m["top10_mass"]),
             "H_null": float(nm["H_null"]),
@@ -220,6 +253,11 @@ def analyze_run(run_dir: str, n_boot: int, n_param: int, seed_offset: int):
                 "saved_collapse_ratio": float(sv["collapse_ratio"]),
                 "collapse_ratio_abs_diff": float(abs(float(sv["collapse_ratio"]) - float(nm["collapse_ratio"]))),
             }
+
+        if name in flips:
+            rec["flip_rate_last_epoch"] = flips[name]["sfr_last"]
+            rec["flip_rate_tail_mean"] = flips[name]["sfr_tail_mean"]
+            rec["flip_rate_n_tail_epochs"] = int(flips[name]["n_tail_epochs"])
 
         probs = null_pattern_probs(m["zero_frac"], m["pos_frac"], m["neg_frac"])
         rec["slice_bootstrap"] = slice_bootstrap_ci(ids, nm["E_U_null"], rng, n_boot)
@@ -281,6 +319,14 @@ def paired_gap(a: dict, b: dict) -> dict:
     return {"seeds": seeds, "delta": mean_ci95(diffs)}
 
 
+def _wmean(lys, key: str, tot: int) -> float | None:
+    vals = [(l[key], l["total_slices"]) for l in lys if l.get(key) is not None]
+    if not vals:
+        return None
+    w = sum(s for _v, s in vals)
+    return float(sum(v * s for v, s in vals) / w) if w else None
+
+
 def aggregate_run(rec: dict) -> dict:
     lys = rec["layers"]
     tot = sum(l["total_slices"] for l in lys) or 1
@@ -292,6 +338,18 @@ def aggregate_run(rec: dict) -> dict:
         "weighted_delta_H_struct": float(sum(l["delta_H_struct"] * l["total_slices"] for l in lys) / tot),
         "mean_occupancy_frac": float(np.mean([l["occupancy_frac"] for l in lys])),
         "mean_orbit_reduction": float(np.mean([l["orbit_reduction_raw_over_d4"] for l in lys])),
+        # slice-weighted headline telemetry across the run's quantized layers
+        "weighted_unique_frac": _wmean(lys, "occupancy_frac", tot),
+        "weighted_H_emp_raw": _wmean(lys, "H_emp_raw", tot),
+        "weighted_H_null": _wmean(lys, "H_null", tot),
+        "weighted_eff_support_frac": _wmean(lys, "eff_support_frac", tot),
+        "weighted_top1_mass": _wmean(lys, "top1_mass", tot),
+        "weighted_top10_mass": _wmean(lys, "top10_mass", tot),
+        "weighted_dead_filter_frac": _wmean(lys, "dead_filter_frac", tot),
+        "weighted_unique_d4": _wmean(lys, "unique_d4", tot),
+        "weighted_unique_d4z2": _wmean(lys, "unique_d4z2", tot),
+        "weighted_flip_rate_last_epoch": _wmean(lys, "flip_rate_last_epoch", tot),
+        "weighted_flip_rate_tail_mean": _wmean(lys, "flip_rate_tail_mean", tot),
         "min_p_value": float(min(l["parametric_bootstrap"]["p_value_le_obs"] for l in lys)),
         "max_layer_p_value": float(max(l["parametric_bootstrap"]["p_value_le_obs"] for l in lys)),
         "n_layers_p_below_0.05": int(sum(l["parametric_bootstrap"]["p_value_le_obs"] < 0.05 for l in lys)),
@@ -321,6 +379,17 @@ def cross_seed(recs: list) -> dict:
             "weighted_delta_H_struct": mean_ci95([aggregate_run(r)["weighted_delta_H_struct"] for r in rs]),
             "mean_occupancy_frac": mean_ci95([aggregate_run(r)["mean_occupancy_frac"] for r in rs]),
             "mean_orbit_reduction": mean_ci95([aggregate_run(r)["mean_orbit_reduction"] for r in rs]),
+            "unique_frac": mean_ci95([aggregate_run(r)["weighted_unique_frac"] for r in rs]),
+            "H_emp_raw": mean_ci95([aggregate_run(r)["weighted_H_emp_raw"] for r in rs]),
+            "H_null": mean_ci95([aggregate_run(r)["weighted_H_null"] for r in rs]),
+            "eff_support_frac": mean_ci95([aggregate_run(r)["weighted_eff_support_frac"] for r in rs]),
+            "top1_mass": mean_ci95([aggregate_run(r)["weighted_top1_mass"] for r in rs]),
+            "top10_mass": mean_ci95([aggregate_run(r)["weighted_top10_mass"] for r in rs]),
+            "dead_filter_frac": mean_ci95([aggregate_run(r)["weighted_dead_filter_frac"] for r in rs]),
+            "unique_d4": mean_ci95([aggregate_run(r)["weighted_unique_d4"] for r in rs]),
+            "unique_d4z2": mean_ci95([aggregate_run(r)["weighted_unique_d4z2"] for r in rs]),
+            "flip_rate_last_epoch": mean_ci95([aggregate_run(r)["weighted_flip_rate_last_epoch"] for r in rs]),
+            "flip_rate_tail_mean": mean_ci95([aggregate_run(r)["weighted_flip_rate_tail_mean"] for r in rs]),
             "peak_vram_mb": mean_ci95([r.get("peak_vram_mb") for r in rs]),
             "max_layer_p_value": [aggregate_run(r)["max_layer_p_value"] for r in rs],
             "layers_with_p_below_0.05": [aggregate_run(r)["n_layers_p_below_0.05"] for r in rs],
@@ -486,6 +555,10 @@ def main(argv=None) -> int:
                 "collapse_ratio": round(l["collapse_ratio"], 6),
                 "excess_collapse": round(l["excess_collapse"], 6),
                 "eff_support_frac": round(l["eff_support_frac"], 6),
+                "top1_mass": round(l["top1_mass"], 6),
+                "dead_filter_frac": round(l["dead_filter_frac"], 6),
+                "flip_rate_last_epoch": (round(l["flip_rate_last_epoch"], 8)
+                                         if "flip_rate_last_epoch" in l else ""),
                 "p_value_le_obs": round(l["parametric_bootstrap"]["p_value_le_obs"], 6),
                 "cr_ci95_lo": round(l["slice_bootstrap"]["collapse_ratio_ci95"][0], 6),
                 "cr_ci95_hi": round(l["slice_bootstrap"]["collapse_ratio_ci95"][1], 6),
