@@ -21,5 +21,6 @@ def set_seed(seed: int = 42) -> None:
     os.environ.setdefault("PYTHONHASHSEED", str(seed))
 
 
+# Shared 16 GB host: keep the loader worker pool small (crew guardrail <= 2).
 def num_workers() -> int:
-    return min(4, os.cpu_count() or 2)
+    return min(2, os.cpu_count() or 2)
