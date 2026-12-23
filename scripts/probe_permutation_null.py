@@ -45,10 +45,21 @@ with the exact base-3 bijection and the precomputed 3^9 orbit LUT.
 Also reported, per layer: the D4xZ2 variant (D4 plus sign inversion), entropy
 of the orbit distribution H(o), top-1 orbit mass and its permutation p-value
 (top-1 mass concentrates instead of spreading, so the one-sided tail is the
-upper one), and the same statistics for a second null in which each filter gets
-an independent permutation (--mode filter) as a robustness check. Both nulls
-are reported; the per-layer common permutation is the primary estimator because
-it is the only one that preserves the layer's per-position marginals exactly.
+upper one), and the same statistics for the other null mode (--mode layer, one
+common permutation of the nine positions for every filter of the layer).
+
+Both null modes are reported and both are validated on synthetic layers with
+known ground truth by scripts/probe_null_validation.py (receipt:
+artifacts/phase2/null_validation.json). On a composition-matched but
+spatially unstructured synthetic layer neither mode produces false positives,
+and on a synthetic layer with genuine 2D geometry both reject (p = 0.003) with
+the per-filter mode carrying the larger effect (R = 3.07 against R = 1.34 for
+the common permutation). The per-filter permutation is therefore the primary
+estimator: it preserves every filter's multiset of nine values exactly (so
+sparsity, sign balance and per-filter composition cannot explain the result),
+it destroys only the spatial arrangement, and it is the more sensitive of the
+two. The common-permutation mode is the stricter companion control, because it
+additionally preserves the layer's per-position marginals exactly.
 
 The i.i.d. matched-sparsity control (null_model) is reported alongside as the
 explicit sparsity-only confounder check.
@@ -284,7 +295,9 @@ def main(argv=None) -> int:
     if not jobs:
         print("no quantized runs found", file=sys.stderr)
         return 1
-    modes = ["layer", "filter"] if args.mode == "both" else [args.mode]
+    # Primary first: the per-filter permutation (composition matched, arrangement
+    # destroyed) is the headline estimator, validated by probe_null_validation.
+    modes = ["filter", "layer"] if args.mode == "both" else [args.mode]
     print(f"permutation null: {len(jobs)} runs, modes={modes}, "
           f"permutations={args.permutations}, bootstrap={args.bootstrap}", flush=True)
 

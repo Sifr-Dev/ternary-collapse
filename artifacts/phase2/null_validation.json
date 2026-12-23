@@ -1,0 +1,153 @@
+{
+  "generated_at": "2026-12-23T03:30:20.137003+00:00",
+  "probe": "ground-truth size/power validation of the spatial-permutation null",
+  "design": {
+    "m_filters": 1024,
+    "reps": 12,
+    "permutations": 300,
+    "p0": 0.6,
+    "p_pos": 0.2,
+    "p_neg": 0.2,
+    "geometry_noise": 0.15,
+    "scenarios": {
+      "S1_iid": "entries i.i.d., no arrangement or composition structure",
+      "S2_composition": "per-filter composition overdispersed, arrangement uniform given it (the hard null that the filter-permutation mode reproduces)",
+      "S3_geometry": "oriented 3x3 motif bank plus per-entry value noise"
+    },
+    "statistic": "number of distinct D4 orbit classes occupied"
+  },
+  "scenarios": {
+    "S1_iid": {
+      "layer": {
+        "p_values": [
+          0.2292,
+          0.814,
+          0.5415,
+          0.3887,
+          0.8173,
+          0.1993,
+          0.8073,
+          0.0764,
+          0.309,
+          0.7907,
+          0.7276,
+          0.9037
+        ],
+        "reject_rate_at_0.05": 0.0,
+        "p_median": 0.6345514950166113,
+        "u_obs_mean": 542.1666666666666,
+        "u_null_mean_mean": 541.7463888888889,
+        "enrichment_mean": 0.9993123582872814
+      },
+      "filter": {
+        "p_values": [
+          0.2392,
+          0.7708,
+          0.5083,
+          0.505,
+          0.8405,
+          0.1694,
+          0.5615,
+          0.206,
+          0.412,
+          0.8106,
+          0.5648,
+          0.897
+        ],
+        "reject_rate_at_0.05": 0.0,
+        "p_median": 0.5348837209302326,
+        "u_obs_mean": 542.1666666666666,
+        "u_null_mean_mean": 541.9111111111112,
+        "enrichment_mean": 0.9996268199524891
+      }
+    },
+    "S2_composition": {
+      "layer": {
+        "p_values": [
+          0.1196,
+          0.7475,
+          0.8904,
+          0.3987,
+          0.9103,
+          0.6379,
+          0.7043,
+          0.7674,
+          0.4518,
+          0.8173,
+          0.7907,
+          0.3887
+        ],
+        "reject_rate_at_0.05": 0.0,
+        "p_median": 0.7259136212624584,
+        "u_obs_mean": 600.0,
+        "u_null_mean_mean": 597.7930555555555,
+        "enrichment_mean": 0.9963473128417578
+      },
+      "filter": {
+        "p_values": [
+          0.2259,
+          0.691,
+          0.9169,
+          0.1761,
+          0.9801,
+          0.515,
+          0.6379,
+          0.8472,
+          0.2259,
+          0.5947,
+          0.2824,
+          0.5183
+        ],
+        "reject_rate_at_0.05": 0.0,
+        "p_median": 0.5564784053156147,
+        "u_obs_mean": 600.0,
+        "u_null_mean_mean": 598.8919444444444,
+        "enrichment_mean": 0.998245588285862
+      }
+    },
+    "S3_geometry": {
+      "layer": {
+        "p_values": [
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0066,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0066,
+          0.0033
+        ],
+        "reject_rate_at_0.05": 1.0,
+        "p_median": 0.0033222591362126247,
+        "u_obs_mean": 212.33333333333334,
+        "u_null_mean_mean": 284.58916666666664,
+        "enrichment_mean": 1.3405245824885972
+      },
+      "filter": {
+        "p_values": [
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033,
+          0.0033
+        ],
+        "reject_rate_at_0.05": 1.0,
+        "p_median": 0.0033222591362126247,
+        "u_obs_mean": 212.33333333333334,
+        "u_null_mean_mean": 651.1780555555556,
+        "enrichment_mean": 3.0696235253386805
+      }
+    }
+  }
+}
