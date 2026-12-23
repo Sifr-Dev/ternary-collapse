@@ -1726,7 +1726,7 @@ REQUIRED_MACROS = (
     "orbitReductionMax", "orbitReductionLayer", "orbitReductionOrbits",
     "orbitReductionRaw",
     "enrichVggCifarNaive", "enrichVggFmnNaive", "enrichVggCifarStab",
-    "enrichVggFmnStab", "nOrbitSigVggCifarNaive", "nOrbitLayersVgg",
+    "enrichVggFmnStab", "nOrbitSigVggCifarNaive", "nOrbitLayersVggCifar",
     "topOrbitMassVggCifarNaive", "topOrbitMassNullVggCifarNaive",
     # spectra
     "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
