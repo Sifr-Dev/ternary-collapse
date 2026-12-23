@@ -636,15 +636,25 @@ and the Triton-generated reduction, not the weight traffic, set the time. A
 2-bit representation only buys latency where the kernel is limited by how fast
 weights arrive, and on this GPU at these layer sizes it is not.
 
-\paragraph{Where the crossover actually is.}
-The grouped codebook path is the one that exploits collapse directly, replacing
-the per-output-channel tap reduction with one reduction per unique code.
-\crossoverSummary. The measured break-even collapse ratio is what a layer would
-have to reach for the grouped path to pay, and Section~\ref{sec:results} reports
-where real layers sit relative to it. We state the boundary both ways, because
-the honest conclusion is conditional: packed ternary arithmetic is a memory
-story on this hardware, and a latency story only inside the narrow regime where
-the cache and the unpack cost are amortized.
+\paragraph{Where the crossover actually is, and why it is not reached.}
+The grouped codebook path is the one that exploits collapse directly: it replaces
+the per-layer contraction over output channels with one reduction per unique
+code, so its cost falls as the number of unique codes falls. \crossoverSummary.
+Across the measured layers and batch sizes the break-even collapse ratio lies
+between \crossMin{} and \crossMax, and the best measured speedup at the most
+collapsed sampled point is $\crossBestSpeedup\times$.
+
+The trained networks do not reach that regime. The most collapsed convolutional
+layer in the naive CIFAR-10 network ends at $\rho=\rhoMostCollapsed$, well above
+the most permissive measured boundary, and \nConvBelowCross{} of
+\nConvTotalCross{} convolutional layers fall below it. So the summary is
+conditional and, for this hardware and these shapes, negative: packed ternary
+arithmetic buys footprint, the grouped codebook buys compute only at a collapse
+far stronger than training produces, and neither wins wall latency against the
+Tensor Core FP16 path at the layer sizes of this study. We report that as a
+result rather than as a caveat, because it is the honest boundary on the systems
+argument and it tells the next experiment where to look: a much deeper collapse,
+or a hardware path where 2-bit weight traffic is actually the bottleneck.
 
 \section{Falsification audit}
 \label{sec:falsification}

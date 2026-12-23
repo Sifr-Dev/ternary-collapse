@@ -1390,10 +1390,11 @@ def fig5_kernels(rc):
 
 def cross_ref_block(rc):
     """Measured crossover rows from the sweep receipt."""
-    entry = rc.first("kernels")
-    if not entry or not isinstance(entry["data"], dict):
-        return []
-    return [r for r in entry["data"].get("crossover", []) or [] if isinstance(r, dict)]
+    for entry in rc.of("kernels_crossover", "kernels"):
+        data = entry["data"]
+        if isinstance(data, dict) and isinstance(data.get("crossover"), list):
+            return [r for r in data["crossover"] if isinstance(r, dict)]
+    return []
 
 
 # --------------------------------------------------------------------------
@@ -1770,6 +1771,9 @@ REQUIRED_MACROS = (
     "enrichVggFmnStab", "nOrbitSigVggCifarNaive", "nOrbitLayersVggCifar",
     "topOrbitMassVggCifarNaive", "topOrbitMassNullVggCifarNaive",
     "enrichVggCifarDeepest", "enrichLayerVggCifarDeepest",
+    # kernel crossover against the trained layers
+    "crossMin", "crossMax", "crossBestSpeedup", "crossWorstSpeedup",
+    "nConvBelowCross", "nConvTotalCross", "rhoMostCollapsed",
     # spectra
     "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
     # generated sentences
@@ -1956,6 +1960,41 @@ def summary_bandwidth(rc):
     if not f or f["gbps_tern"] is None or f["gbps_ref"] is None:
         return None, None
     return f["gbps_tern"], f["gbps_ref"]
+
+
+def crossover_macros(ctx, rc, tele_runs):
+    """Measured crossover against where the trained convolutional layers sit."""
+    pts, _ = _crossover_points(rc)
+    blocks = cross_ref_block(rc)
+    if not pts:
+        return
+    cross = []
+    for b in blocks:
+        v = b.get("cross", b.get("measured_crossover_collapse_ratio"))
+        if isinstance(v, (int, float)):
+            cross.append(float(v))
+    if cross:
+        ctx["crossMin"] = fnum(min(cross), ".2f")
+        ctx["crossMax"] = fnum(max(cross), ".2f")
+    speeds = [p["speedup"] for p in pts if isinstance(p.get("speedup"), (int, float))]
+    if speeds:
+        ctx["crossBestSpeedup"] = fnum(max(speeds), ".2f")
+        ctx["crossWorstSpeedup"] = fnum(min(speeds), ".2f")
+    # where the trained convolutional layers of the naive network sit
+    run = None
+    for r in tele_runs:
+        if (r["dataset"] == "cifar10" and r["family"] == "vgg11"
+                and "naive" in r["run"]):
+            run = r
+            break
+    if run and cross:
+        rhos = [layer_rho(l) for l in run["layers"]
+                if layer_name(l).startswith("features.") and layer_rho(l) is not None]
+        if rhos:
+            boundary = max(cross)
+            ctx["nConvBelowCross"] = str(sum(1 for v in rhos if v < boundary))
+            ctx["nConvTotalCross"] = str(len(rhos))
+            ctx["rhoMostCollapsed"] = fnum(min(rhos), ".3f")
 
 
 def summary_crossover(rc):
@@ -2200,6 +2239,7 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     if isinstance(bw_ref, (int, float)):
         ctx["bwFp"] = fnum(bw_ref, ".1f")
     ctx["crossoverSummary"] = summary_crossover(rc)
+    crossover_macros(ctx, rc, tele_runs)
     ctx["falsificationSummary"] = summary_falsification(rc)
     for name in REQUIRED_MACROS:
         ctx.setdefault(name, PENDING)
