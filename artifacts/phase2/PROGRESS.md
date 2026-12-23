@@ -122,3 +122,5 @@ Results root: `results/phase2_core`
 - 23:05Z all probes complete: spectral 60 runs (5 seeds; seed 256 carries 8-snapshot
   trajectories), hessian 60 runs (5 seeds), plasticity 36 probes (seed 42), permutation 24 runs
   (seeds 42/137/256). Running final aggregate and writing PHASE2_REPORT.md.
+- 23:10Z PHASE2_REPORT.md final, tests 42/42, committed e36b97f and f3a0bdd on feat/phase2-core.
+  All stages complete; no detached jobs running.
