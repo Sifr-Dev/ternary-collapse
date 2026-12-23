@@ -170,6 +170,33 @@ def telemetry_series(tel: dict, key: str) -> dict:
     return out
 
 
+def layer_records(tel: dict, ds: str, fam: str, run: str) -> dict:
+    """{seed: {layer_name: layer record}} from the per-run telemetry receipts."""
+    out = {}
+    for r in tel.get("runs", []):
+        if r.get("dataset") == ds and r.get("family") == fam and r.get("run_id") == run:
+            out[r["seed"]] = {l["layer"]: l for l in r.get("layers", [])}
+    return out
+
+
+def matched_layer_gap(tel: dict, ds: str, fam: str, run_a: str, run_b: str, key: str) -> list:
+    """Slice-weighted difference of a per-layer telemetry key over the layers that
+    both runs quantize. The stabilized arm leaves the first and last layer in FP32,
+    so an all-layer comparison is not matched."""
+    a, b = layer_records(tel, ds, fam, run_a), layer_records(tel, ds, fam, run_b)
+    diffs = []
+    for seed in sorted(set(a) & set(b)):
+        common = sorted(set(a[seed]) & set(b[seed]))
+        if not common:
+            continue
+        wa = sum(a[seed][n]["total_slices"] for n in common) or 1
+        vb = sum(b[seed][n]["total_slices"] for n in common) or 1
+        va = sum(a[seed][n][key] * a[seed][n]["total_slices"] for n in common) / wa
+        vv = sum(b[seed][n][key] * b[seed][n]["total_slices"] for n in common) / vb
+        diffs.append(float(va - vv))
+    return diffs
+
+
 def paired_from(series: dict, ds: str, fam: str, arm_a: str, arm_b: str) -> list:
     ka, kb = f"{ds}|{fam}|{arm_a}", f"{ds}|{fam}|{arm_b}"
     a, b = series.get(ka, {}), series.get(kb, {})
@@ -245,6 +272,32 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
             "weighted_collapse_ratio, paired by seed",
             "lt", groups, "artifacts/phase2/multiseed_telemetry.json",
             "More collapse means a lower unique/E_U_null ratio, hence the lt direction."))
+
+        # C2b: the same comparison restricted to layers both arms quantize. The
+        # stabilized arm keeps the first and last layer in FP32, so C2 compares a
+        # 4-layer against a 2-layer quantized model and cannot separate hysteresis
+        # from quantized coverage; this matched-layer version can.
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                diffs = matched_layer_gap(tel, ds, fam, ARMS[fam]["naive"],
+                                          ARMS[fam]["stab"], "collapse_ratio")
+                if diffs:
+                    groups.append({"label": f"{ds}|{fam}|matched_layers_naive_minus_stab",
+                                   "values": diffs, "paired_diffs": diffs})
+        claims.append(claim(
+            "C2b_naive_more_collapse_matched_layers",
+            "The naive minus stabilized collapse gap survives on the layers both arms "
+            "quantize, so it is not an artefact of the stabilized arm leaving its first "
+            "and last layer in FP32.",
+            "slice-weighted collapse_ratio over the intersection of quantized layer names, "
+            "paired by seed",
+            "lt", groups, "artifacts/phase2/multiseed_telemetry.json",
+            "Matched-layer companion to C2. Attribution caveat: the stabilized arm also "
+            "changes lr (0.002 against 0.001), weight decay, dropout and pre-quant norm, so "
+            "a surviving gap is a property of the whole stabilization bundle, not of "
+            "hysteresis alone. The falsification arm f_m6_lr2x holds lr at 0.002 with the "
+            "naive configuration and tests the learning-rate component."))
 
         # C3/C4: accuracy cost of quantization and its recovery.
         series_acc = telemetry_series(tel, "best_val_acc")

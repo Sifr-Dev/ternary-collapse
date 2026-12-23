@@ -86,7 +86,19 @@ def _synthetic_receipts(tmp_path):
                 "values": [{"naive": 0.80, "stab": 0.93, "fp32": 0.99}[arm]
                            + float(rng.normal(0, 0.005)) for _ in seeds]},
         }
-    json.dump({"cross_seed": {"per_run": per_run}},
+    # per-layer records: the stabilized arm quantizes two of the four layers, so
+    # the matched-layer comparison runs over the two shared layers only.
+    runs_tel = []
+    for arm, run in arms["mlp"].items():
+        names = ["h0", "h1", "h2", "head"] if arm == "naive" else ["h1", "h2"]
+        cr = {"naive": 0.78, "stab": 0.94, "fp32": 0.99}[arm]
+        for s in seeds:
+            runs_tel.append({
+                "dataset": "cifar10", "family": "mlp", "run_id": run, "seed": s,
+                "layers": [{"layer": n, "total_slices": 100, "collapse_ratio": cr}
+                           for n in names]})
+    per_run["mlp"] = arms["mlp"]
+    json.dump({"runs": runs_tel, "cross_seed": {"per_run": per_run}},
               open(tmp_path / "multiseed_telemetry.json", "w"))
 
     runs = []
@@ -124,5 +136,6 @@ def test_claim_directions_end_to_end(tmp_path):
     assert by["C2_naive_more_collapse_than_stabilized"]["verdict"] == "survives"
     assert by["C3_naive_accuracy_cost"]["verdict"] == "survives"
     assert by["C4_stabilized_recovers_accuracy"]["verdict"] == "survives"
+    assert by["C2b_naive_more_collapse_matched_layers"]["verdict"] == "survives"
     assert by["C7_ternary_weights_lower_effective_rank"]["verdict"] == "survives"
     assert by["C6_d4_enrichment_vs_spatial_permutation (filter null)"]["verdict"] == "survives"

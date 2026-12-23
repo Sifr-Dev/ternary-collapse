@@ -217,8 +217,9 @@ def dead_zone_stats(model, prev_q: dict) -> dict:
     }
 
 
-def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
-    device = torch.device("cuda")
+def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0,
+              device: str | None = None) -> dict:
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     cfg = ck["config"]
     with open(os.path.join(REPO, "configs", "datasets", f"{dataset}.toml"), "rb") as fh:
@@ -249,7 +250,8 @@ def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
     ls = float(cfg.get("train", {}).get("label_smoothing", 0.0))
     crit = nn.CrossEntropyLoss(label_smoothing=ls)
 
-    torch.cuda.reset_peak_memory_stats()
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
     for ep in range(epochs):
         model.train()
@@ -268,7 +270,8 @@ def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
     drift = weight_drift(model, w_before)
     retention = evaluate(model, ote, device, is_vgg)
     task_acc = evaluate(model, tel, device, is_vgg)
-    peak = float(torch.cuda.max_memory_allocated() / 1e6)
+    peak = (float(torch.cuda.max_memory_allocated() / 1e6)
+            if torch.cuda.is_available() else 0.0)
     del model
     torch.cuda.empty_cache()
     return {
@@ -322,11 +325,16 @@ def main(argv=None) -> int:
     ap.add_argument("--seeds", default="42")
     ap.add_argument("--tasks", default="label_perm,subset5,noise")
     ap.add_argument("--epochs", type=int, default=5)
+    ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"],
+                    help="cpu is for smoke validation only, the headline run uses the GPU")
     ap.add_argument("--out", default="artifacts/phase2/plasticity.json")
     args = ap.parse_args(argv)
 
-    if not torch.cuda.is_available():
-        raise SystemExit("CUDA required for the plasticity probe")
+    device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else args.device
+    if device == "auto":
+        device = "cpu"
+    if device == "cuda" and not torch.cuda.is_available():
+        raise SystemExit("CUDA requested but not available")
     roots = [r if os.path.isabs(r) else os.path.join(REPO, r) for r in args.roots]
     datasets = [s for s in args.datasets.split(",") if s.strip()]
     families = [s for s in args.families.split(",") if s.strip()]
@@ -339,7 +347,7 @@ def main(argv=None) -> int:
     for (ds, fam, run, seed), ck in jobs.items():
         for task in tasks:
             set_seed(seed)
-            res = run_probe(ck, ds, task, args.epochs, seed)
+            res = run_probe(ck, ds, task, args.epochs, seed, device=device)
             rec = {"dataset": ds, "family": fam, "run_id": run, "seed": seed,
                    "checkpoint": os.path.relpath(ck, REPO), "task": task, **res}
             recs.append(rec)
