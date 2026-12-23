@@ -199,6 +199,59 @@ def hvp(loss_fn, params, vecs):
     return torch.autograd.grad(dot, params, retain_graph=False)
 
 
+def _peak_vram_mb() -> float:
+    if not torch.cuda.is_available():
+        return 0.0
+    return float(torch.cuda.max_memory_allocated() / 1e6)
+
+
+def power_and_trace(params, loss_fn, device, n_power: int = 20, n_hutch: int = 16,
+                    seed: int = 7) -> dict:
+    """Dominant-curvature and trace estimators on the loss given by loss_fn.
+
+    Power iteration converges to the eigenvalue of largest magnitude, which for
+    an empirical-risk Hessian need not be the largest algebraic eigenvalue; the
+    returned Rayleigh quotient keeps its sign, so a negative value reports the
+    dominant negative curvature instead. The trace estimate is the mean of
+    v^T H v over Rademacher probes.
+    """
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+    t0 = time.time()
+    g = torch.Generator(device=device).manual_seed(seed)
+    v = [torch.randn(p.shape, generator=g, device=device) for p in params]
+    nrm = torch.sqrt(sum((vi ** 2).sum() for vi in v))
+    v = [vi / nrm for vi in v]
+    lam = 0.0
+    for _ in range(n_power):
+        hv = hvp(loss_fn, params, v)
+        lam = float(sum((a * b).sum() for a, b in zip(v, hv)))
+        hn = torch.sqrt(sum((b ** 2).sum() for b in hv)) + 1e-12
+        v = [b / hn for b in hv]
+    hv = hvp(loss_fn, params, v)
+    lam = float(sum((a * b).sum() for a, b in zip(v, hv)))
+
+    tr_vals = []
+    for _k in range(n_hutch):
+        r = [torch.randint(0, 2, p.shape, generator=g, device=device).float() * 2 - 1
+             for p in params]
+        hr = hvp(loss_fn, params, r)
+        tr_vals.append(float(sum((a * b).sum() for a, b in zip(r, hr))))
+    n_param = int(sum(p.numel() for p in params))
+    return {
+        "lambda_max": lam,
+        "lambda_max_per_param": lam / n_param,
+        "hutchinson_trace": float(np.mean(tr_vals)),
+        "hutchinson_trace_per_param": float(np.mean(tr_vals)) / n_param,
+        "hutchinson_trace_sd": float(np.std(tr_vals, ddof=1)) if len(tr_vals) > 1 else 0.0,
+        "n_power_iter": int(n_power),
+        "n_hutchinson": int(n_hutch),
+        "n_params": n_param,
+        "probe_sec": round(time.time() - t0, 1),
+        "peak_vram_mb": _peak_vram_mb(),
+    }
+
+
 def hessian_probe(model, batches, device, is_vgg, n_power: int = 20, n_hutch: int = 16, seed: int = 7) -> dict:
     crit = nn.CrossEntropyLoss()
     params = [p for p in model.parameters() if p.requires_grad]
@@ -216,44 +269,10 @@ def hessian_probe(model, batches, device, is_vgg, n_power: int = 20, n_hutch: in
             n += x.shape[0]
         return total / n
 
-    torch.cuda.reset_peak_memory_stats()
-    t0 = time.time()
-    g = torch.Generator(device=device).manual_seed(seed)
-    v = [torch.randn(p.shape, generator=g, device=device) for p in params]
-    nrm = torch.sqrt(sum((vi ** 2).sum() for vi in v))
-    v = [vi / nrm for vi in v]
-    lam = 0.0
-    for _ in range(n_power):
-        hv = hvp(loss_fn, params, v)
-        lam = float(sum((a * b).sum() for a, b in zip(v, hv)))
-        hn = torch.sqrt(sum((b ** 2).sum() for b in hv)) + 1e-12
-        v = [b / hn for b in hv]
-    # Rayleigh quotient at the converged vector for a tighter lambda_max
-    hv = hvp(loss_fn, params, v)
-    lam = float(sum((a * b).sum() for a, b in zip(v, hv)))
-
-    tr_vals = []
-    for k in range(n_hutch):
-        r = [torch.randint(0, 2, p.shape, generator=g, device=device).float() * 2 - 1 for p in params]
-        hr = hvp(loss_fn, params, r)
-        tr_vals.append(float(sum((a * b).sum() for a, b in zip(r, hr))))
-    trace = float(np.mean(tr_vals))
-    n_param = int(sum(p.numel() for p in params))
-    peak = float(torch.cuda.max_memory_allocated() / 1e6)
-    return {
-        "lambda_max": lam,
-        "lambda_max_per_param": lam / n_param,
-        "hutchinson_trace": trace,
-        "hutchinson_trace_per_param": trace / n_param,
-        "hutchinson_trace_sd": float(np.std(tr_vals, ddof=1)),
-        "n_power_iter": n_power,
-        "n_hutchinson": n_hutch,
-        "n_params": n_param,
-        "n_batches": len(batches),
-        "batch_size": int(batches[0][0].shape[0]),
-        "probe_sec": round(time.time() - t0, 1),
-        "peak_vram_mb": peak,
-    }
+    out = power_and_trace(params, loss_fn, device, n_power=n_power, n_hutch=n_hutch, seed=seed)
+    out["n_batches"] = int(len(batches))
+    out["batch_size"] = int(batches[0][0].shape[0])
+    return out
 
 
 def discover(roots, datasets, families, seeds, which="last"):
@@ -375,10 +394,15 @@ def main(argv=None) -> int:
                "protocol": {
                    "batches": "8 fixed batches of 64 training images (no augmentation, "
                               "normalized), drawn once with seed 1234 and reused for every model",
-                   "lambda_max": f"power iteration, {args.power_iters} iterations, Rayleigh quotient at the converged vector",
+                   "lambda_max": f"power iteration, {args.power_iters} iterations, Rayleigh quotient at the "
+                                 "converged vector. It is the dominant eigenvalue by magnitude, so a negative "
+                                 "value reports dominant negative curvature rather than a maximum. Validated "
+                                 "against a known quadratic in tests/test_spectral_probe.py",
                    "trace": f"Hutchinson estimator with {args.hutchinson} Rademacher probes (mean v^T H v)",
-                   "curvature": "empirical-risk Hessian of the cross-entropy at the saved weights, "
-                                "STE gradients for ternary layers",
+                   "curvature": "empirical-risk Hessian of the cross-entropy at the saved weights. Ternary "
+                                "layers use straight-through estimator gradients, so their curvature is the "
+                                "STE pseudo-Hessian, not the Hessian of a piecewise constant function (which "
+                                "is zero almost everywhere)",
                },
                "runs": recs}
         p = args.out_hessian if os.path.isabs(args.out_hessian) else os.path.join(REPO, args.out_hessian)

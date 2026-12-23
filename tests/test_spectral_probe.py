@@ -48,3 +48,43 @@ def test_spectrum_block_on_a_rank_one_matrix():
     assert abs(blk["erank"] - 1.0) < 1e-9
     assert abs(blk["srank"] - 1.0) < 1e-9
     assert list(blk["shape"]) == [8, 5]
+
+
+def test_power_iteration_recovers_known_top_eigenvalue():
+    # Quadratic loss 0.5 * w^T A w has Hessian exactly A; the power iteration
+    # must return its dominant eigenvalue and Hutchinson its trace.
+    torch.manual_seed(0)
+    n = 40
+    q, _ = torch.linalg.qr(torch.randn(n, n, dtype=torch.float64))
+    eig = torch.linspace(-3.0, 7.0, n, dtype=torch.float64)
+    A = q @ torch.diag(eig) @ q.T
+    w = torch.nn.Parameter(torch.zeros(n, dtype=torch.float64))
+
+    def loss_fn():
+        return 0.5 * (w @ (A @ w))
+
+    out = ps.power_and_trace([w], loss_fn, torch.device("cpu"),
+                             n_power=200, n_hutch=400, seed=3)
+    assert abs(out["lambda_max"] - 7.0) < 1e-6
+    # Rademacher probes are unbiased for the trace, with a loose tolerance
+    assert abs(out["hutchinson_trace"] - float(eig.sum())) < 4.0
+    assert out["n_params"] == n
+    assert out["peak_vram_mb"] == 0.0
+
+
+def test_power_iteration_reports_dominant_negative_curvature():
+    # Most negative eigenvalue dominates in magnitude: the Rayleigh quotient
+    # must come back negative rather than silently reported as a maximum.
+    torch.manual_seed(1)
+    n = 20
+    q, _ = torch.linalg.qr(torch.randn(n, n, dtype=torch.float64))
+    eig = torch.linspace(-9.0, 2.0, n, dtype=torch.float64)
+    A = q @ torch.diag(eig) @ q.T
+    w = torch.nn.Parameter(torch.zeros(n, dtype=torch.float64))
+
+    def loss_fn():
+        return 0.5 * (w @ (A @ w))
+
+    out = ps.power_and_trace([w], loss_fn, torch.device("cpu"),
+                             n_power=200, n_hutch=8, seed=5)
+    assert abs(out["lambda_max"] + 9.0) < 1e-6
