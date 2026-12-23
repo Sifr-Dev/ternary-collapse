@@ -48,6 +48,12 @@ from tcollapse.models.vgg import VGG11  # noqa: E402
 from tcollapse.quant.ops import compute_gamma, standard_quantize_int  # noqa: E402
 
 BATCHES = (1, 16, 64, 256)
+
+# Checkpoints are gitignored, so a git worktree does not contain them: the
+# oracle also looks in the main shared clone (overridable for other layouts).
+CHECKPOINT_ROOTS = tuple(dict.fromkeys([
+    _REPO, os.environ.get("TERNARY_REPO", "/home/sifr/ternary-collapse"),
+]))
 IMAGE_SIZE = {"cifar10": 32, "fmnist": 28}
 INPUT_DIM = {"cifar10": 3072, "fmnist": 784}
 IN_CHANNELS = {"cifar10": 3, "fmnist": 1}
@@ -97,26 +103,40 @@ def layer_shapes(dataset: str, family: str) -> list[dict]:
 
 
 def real_ternary_layers(dataset: str, family: str, scale_mode: str = "absmean") -> list[dict]:
-    """Quantized (q, gamma) for every quantized layer of available checkpoints.
+    """Quantized (q, gamma) for every quantized layer of the available checkpoints.
 
-    Returns an empty list when no checkpoint is present, which is the normal
-    case on this host (checkpoints are gitignored).
+    Returns an empty list when no checkpoint is present. Checkpoints are
+    gitignored, so both the worktree and the main clone are searched.
     """
+    paths = []
+    for root in CHECKPOINT_ROOTS:
+        for pattern in (
+            os.path.join(root, "results", "phase2_core", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
+            os.path.join(root, "results", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
+        ):
+            paths.extend(sorted(glob.glob(pattern)))
     out = []
-    pattern = os.path.join(_REPO, "results", dataset, family, "*", "seed_*", "checkpoints", "*.pt")
-    for path in sorted(glob.glob(pattern)):
+    for path in sorted(set(paths)):
         try:
             blob = torch.load(path, map_location="cpu", weights_only=False)
         except Exception:
             continue
-        sd = blob.get("model", blob) if isinstance(blob, dict) else None
-        if not isinstance(sd, dict):
+        if not isinstance(blob, dict):
             continue
-        run = os.path.basename(os.path.dirname(os.path.dirname(path)))
-        seed = os.path.basename(os.path.dirname(path))
+        sd = None
+        for key in ("model", "state_dict", "model_state"):
+            if isinstance(blob.get(key), dict):
+                sd = blob[key]
+                break
+        if sd is None:
+            sd = {k: v for k, v in blob.items() if torch.is_tensor(v)}
+        if not sd:
+            continue
+        seed = os.path.basename(os.path.dirname(os.path.dirname(path)))
+        run = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path))))
         seen = set()
         for key, val in sd.items():
-            if not key.endswith(".weight") or val.dim() < 2:
+            if not key.endswith(".weight") or not torch.is_tensor(val) or val.dim() < 2:
                 continue
             layer = key[: -len(".weight")]
             if layer in seen:
@@ -125,11 +145,11 @@ def real_ternary_layers(dataset: str, family: str, scale_mode: str = "absmean") 
             gamma = compute_gamma(val, scale_mode)
             q = standard_quantize_int(val, gamma)
             out.append({
-                "source": f"{run}/{seed}:{os.path.basename(path)}",
+                "source": f"{run}/{seed}/last.pt",
                 "name": f"{dataset}/{family}/{run}/{seed}/{layer}",
                 "kind": "conv" if val.dim() == 4 else "linear",
                 "q": q.contiguous(),
-                "gamma": gamma.reshape(-1).contiguous() if (gamma.numel() > 1) else gamma,
+                "gamma": gamma.reshape(-1).contiguous() if gamma.numel() > 1 else gamma,
             })
     return out
 

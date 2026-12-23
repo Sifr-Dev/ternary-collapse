@@ -262,6 +262,7 @@ def oracle_conv(device, specs, results, batch=2, sweep_batches=(1,)):
 
 def oracle_real(device, results):
     found = []
+    collapse_stats = []
     for dataset in ("cifar10", "fmnist"):
         for family in ("vgg11", "mlp"):
             found.extend(real_ternary_layers(dataset, family))
@@ -298,6 +299,11 @@ def oracle_real(device, results):
             out = ternary_conv2d(x, packed, gamma)
             err = _maxabs(out, ref64)
             status, tol = classify(err, ref_err, ref_abs_max)
+            try:
+                stats = collapse_ratio_of(q.reshape(oc, ic, 3, 3))
+                collapse_stats.append({"layer": layer["name"], **stats})
+            except Exception:
+                pass
             results.append({
                 "case_id": f"real_conv/{layer['name']}", "kernel": "ternary_conv2d", "kind": "conv2d",
                 "precision": "fp32_ieee", "source": layer["source"],
@@ -306,7 +312,7 @@ def oracle_real(device, results):
                 "ref_abs_max": ref_abs_max, "ref_fp32_vs_fp64_error": ref_err,
                 "gate_abs_1e-4": err < ABS_GATE, "tolerance_used": tol, "status": status,
             })
-    return [layer["source"] for layer in found]
+    return [layer["source"] for layer in found], collapse_stats
 
 
 def main() -> int:
@@ -343,7 +349,7 @@ def main() -> int:
                 conv_specs.append(entry)
     oracle_conv(device, conv_specs, results)
 
-    sources = [] if args.skip_real else oracle_real(device, results)
+    sources, real_collapse = ([], []) if args.skip_real else oracle_real(device, results)
 
     n_fail = sum(1 for r in results if r["status"] == "FAIL")
     n_abs = sum(1 for r in results if r["status"] == "PASS_ABS_1E4")
@@ -371,6 +377,7 @@ def main() -> int:
             "checkpoint_layers": sorted(set(sources)),
             "note": "results/**/checkpoints is gitignored and empty on this host; the oracle re-runs on trained weights as soon as they exist",
         },
+        "real_collapse": real_collapse,
         "cases": results,
         "summary": {
             "n_cases": len(results), "n_exact": n_exact, "n_pass_abs_1e4": n_abs,

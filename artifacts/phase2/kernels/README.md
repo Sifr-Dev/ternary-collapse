@@ -160,14 +160,14 @@ on them as soon as any exist.
 <!-- TABLES:START -->
 ### 7.1 Correctness gate
 
-Oracle: **125 cases, 0 mismatches** (24 exact, 83 within 1e-4 absolute, 0 within the FP32-accumulation-order bound, 18 unsupported). Device: NVIDIA GeForce RTX 4060 Laptop GPU, torch 2.6.0+cu124, triton 3.2.0.
+Oracle: **231 cases, 0 mismatches** (24 exact, 189 within 1e-4 absolute, 0 within the FP32-accumulation-order bound, 18 unsupported). Device: NVIDIA GeForce RTX 4060 Laptop GPU, torch 2.6.0+cu124, triton 3.2.0.
 
 | kernel | cases | exact | abs < 1e-4 | order bound | unsupported | fail | worst abs diff | worst rel |
 |---|---|---|---|---|---|---|---|---|
 | `pack.unpack_trits` | 6 | 6 | 0 | 0 | 0 | 0 | 0.00e+00 | 0.0e+00 |
-| `ternary_conv2d` | 16 | 0 | 16 | 0 | 0 | 0 | 2.00e-05 | 1.2e-07 |
+| `ternary_conv2d` | 56 | 0 | 56 | 0 | 0 | 0 | 2.00e-05 | 1.5e-07 |
 | `ternary_conv2d_grouped` | 6 | 0 | 6 | 0 | 0 | 0 | 1.87e-06 | 1.4e-07 |
-| `ternary_mm` | 43 | 0 | 43 | 0 | 0 | 0 | 2.19e-05 | 1.9e-07 |
+| `ternary_mm` | 109 | 0 | 109 | 0 | 0 | 0 | 2.19e-05 | 1.9e-07 |
 | `ternary_mm (tf32)` | 18 | 0 | 0 | 0 | 18 | 0 | 0.00e+00 | 0.0e+00 |
 | `ternary_mm_int8` | 18 | 18 | 0 | 0 | 0 | 0 | 0.00e+00 | 0.0e+00 |
 | `ternary_mm_skipzero` | 18 | 0 | 18 | 0 | 0 | 0 | 3.69e-05 | 2.3e-07 |
@@ -1502,14 +1502,33 @@ grows with the collapse even before the tap arithmetic changes. At a collapse
 ratio near 1 the grouped path is 1.4x to 3.8x slower than the dense packed path
 it is supposed to replace.
 
-Trained filters sit on the wrong side of that line. The committed seed-42
-VGG-11 CIFAR-10 run measures per-layer collapse ratios of 0.765, 0.708, 0.732,
-0.826, 0.929, 0.996, 0.991, 0.837 for the conv layers (weighted 0.926), and the
-MLP measures 0.83 to 1.00. A deployed kernel would need collapse 2x to 3x
-deeper than the deepest measured layer (features.4 at 0.708, against a
-crossover near 0.16 for that shape) before the grouped scheme pays. The
-filter-collapse phenomenon is real in the telemetry, but on this GPU and these
-shapes it is not deep enough to convert into a convolution speedup.
+Trained filters sit on the wrong side of that line, and the gap is wider than
+the telemetry suggests once the quantity the kernel actually exploits is
+measured. The telemetry in `results/phase2_telemetry.json` pools the `OC * IC`
+filters of a layer into one null expectation, which is the right test for
+whether collapse exists at all. The grouped kernel can only share tap work
+between output channels *of the same input channel*, so the ratio it cares
+about is the per-input-channel unique count over `OC`. `oracle.json` measures
+exactly that on 40 trained conv layers straight from the checkpoints
+(`real_collapse`), recomputing the codes with the same quantizer the layers
+use:
+
+| run | layer | per-channel collapse ratio | zero fraction |
+|---|---|---|---|
+| cifar10 v6 (naive) | features.0 | 0.908 | 0.395 |
+| cifar10 v6 | features.4 | 0.963 | 0.399 |
+| cifar10 v6 | features.25 | 0.865 | 0.484 |
+| cifar10 v7 (stabilized) | features.0 | 1.002 | 0.318 |
+| fmnist v6 | features.4 | 0.970 | 0.400 |
+| fmnist v7 | features.0 | 1.002 | 0.314 |
+
+Across all 40 layers the per-channel collapse ratio runs from 0.861 to 1.002,
+so the dedup the kernel could exploit is at most 14 percent on the best layer
+and a few percent on typical ones, against a break-even point of 0.16 to 0.57
+for those shapes. The filter-collapse phenomenon is real in the telemetry, but
+the part of it a convolution kernel can cash in is far too shallow on this
+device: a deployed kernel would need roughly 2x to 6x more per-channel collapse
+than the trained filters have.
 
 ### 8.5 Caveats attached to these numbers
 
@@ -1521,6 +1540,11 @@ shapes it is not deep enough to convert into a convolution speedup.
   7.4 deliberately fixes one configuration for both conv paths, so its absolute
   latencies are pessimistic (the dense packed conv is about 4x faster when
   tuned) but the grouped-versus-dense comparison is like for like.
+* The sweep and the `real_collapse` block use the same collapse-ratio
+  definition (per-input-channel unique codes over the matched-sparsity null),
+  so the crossover thresholds and the trained-filter measurements are directly
+  comparable; the telemetry receipt's layer-level ratio is a different, pooled
+  quantity and is not used for that comparison.
 * Latency is amortized over a burst of 10 launches; the single-shot number,
   which includes the full per-launch cost, is in each record as
   `single_shot_median_ms`.
