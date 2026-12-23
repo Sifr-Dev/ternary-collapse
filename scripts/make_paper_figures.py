@@ -61,7 +61,16 @@ def set_outputs(base):
     GENDIR = os.path.join(base, "generated")
     TABDIR = os.path.join(GENDIR, "tables")
 ARTIFACT_ROOT = os.path.join(REPO, "artifacts", "phase2")
+# Phase 2 receipts also land beside the runs while a sweep is in flight; both
+# trees are scanned, artifacts/phase2 first.
+EXTRA_RECEIPT_ROOTS = [os.path.join(REPO, "results", "phase2_core")]
 RESULTS_ROOT = os.path.join(REPO, "results")
+
+
+def set_results_root(path):
+    """Repoint the receipt root of the committed/sweep run trees (self-test)."""
+    global RESULTS_ROOT
+    RESULTS_ROOT = path
 
 DATASETS = ["cifar10", "fmnist"]
 DS_LABEL = {"cifar10": "CIFAR-10", "fmnist": "Fashion-MNIST"}
@@ -208,8 +217,9 @@ def fget(rec, paths, cast=float, default=None):
 # receipt index
 # --------------------------------------------------------------------------
 KIND_BY_NAME = (
-    ("kernels", ("kernel", "bench")),
-    ("orbits", ("orbit", "motif", "d4")),
+    ("kernels_crossover", ("crossover",)),
+    ("kernels", ("kernel", "bench", "latency", "oracle")),
+    ("orbits", ("orbit", "motif", "d4", "permutation")),
     ("hessian", ("hessian", "curvature", "eigen")),
     ("spectral", ("spectral", "erank", "rank", "flip")),
     ("plasticity", ("plastic", "shift", "adapt")),
@@ -237,6 +247,16 @@ def classify(path, data):
         if any(a in stem for a in aliases):
             return kind
     if isinstance(data, dict):
+        probe = str(data.get("probe") or "").lower()
+        if probe:
+            if "orbit" in probe or "d4" in probe:
+                return "orbits"
+            if "plastic" in probe:
+                return "plasticity"
+            if "curv" in probe or "hessian" in probe:
+                return "hessian"
+            if "kernel" in probe:
+                return "kernels"
         keys = {k.lower() for k in data}
         if "runs" in keys or "layers" in keys:
             return "telemetry"
@@ -378,8 +398,16 @@ def _layer_mean(rows, key):
 def trajectories_from_committed(datasets=None, families=None):
     """Per-epoch trajectories from results/<ds>/<fam>/<run>/seed_<s>/metrics.jsonl."""
     out = []
-    for path in sorted(glob.glob(os.path.join(RESULTS_ROOT, "*", "*", "*", "seed_*",
-                                              "metrics.jsonl"))):
+    seen = set()
+    patterns = []
+    sweep_root = os.path.join(RESULTS_ROOT, "phase2_core")
+    if os.path.isdir(sweep_root):
+        patterns.append(os.path.join(sweep_root, "*", "*", "*", "seed_*", "metrics.jsonl"))
+    patterns.append(os.path.join(RESULTS_ROOT, "*", "*", "*", "seed_*", "metrics.jsonl"))
+    paths = []
+    for pat in patterns:
+        paths.extend(sorted(glob.glob(pat)))
+    for path in paths:
         parts = path.split(os.sep)
         dataset, family, run = parts[-5], parts[-4], parts[-3]
         seed = int(parts[-2].split("_")[1])
@@ -387,6 +415,11 @@ def trajectories_from_committed(datasets=None, families=None):
             continue
         if families and family not in families:
             continue
+        if dataset == "phase2_core":
+            continue
+        if (dataset, family, run, seed) in seen:
+            continue
+        seen.add((dataset, family, run, seed))
         rows = _load_jsonl(path)
         if not rows:
             continue
@@ -665,33 +698,66 @@ def d4_orbit_canon(mid):
     return best
 
 
-def _orbit_payload(rc):
-    """Orbit histogram and gallery records from the Phase 2 orbit receipt."""
+def _orbit_layers(rc):
+    """Per-layer D4 orbit statistics against the spatial-permutation null.
+
+    Reads the permutation-null receipt: runs[].layers[layer][mode] carries the
+    observed orbit count, the null mean, the bootstrap interval and the
+    enrichment ratio with its interval.
+    """
     entry = rc.first("orbits")
     if not entry:
-        return None, None
+        return [], None
     data = entry["data"]
-    hist = None
-    for key in ("orbit_hist", "orbits", "orbit_mass", "histogram", "bins"):
-        cand = data.get(key) if isinstance(data, dict) else None
-        if isinstance(cand, list) and cand:
-            hist = cand
-            break
-    gallery = None
-    for key in ("top_orbits", "gallery", "archetypes", "top_motifs"):
-        cand = data.get(key) if isinstance(data, dict) else None
-        if isinstance(cand, list) and cand:
-            gallery = cand
-            break
-    return hist, (gallery, entry["rel"])
+    runs = data.get("runs") if isinstance(data, dict) else None
+    if not isinstance(runs, list):
+        return [], None
+    out = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        layers = run.get("layers")
+        if not isinstance(layers, dict):
+            continue
+        for name, modes in layers.items():
+            if not isinstance(modes, dict) or not modes:
+                continue
+            prim = "layer" if "layer" in modes else next(iter(modes))
+            body = modes.get(prim)
+            if not isinstance(body, dict):
+                continue
+            obs_ci = body.get("d4_orbits_obs_ci95")
+            enr_ci = body.get("d4_enrichment_ci95")
+            out.append({
+                "dataset": str(run.get("dataset") or ""),
+                "family": str(run.get("family") or ""),
+                "run": str(run.get("run_id") or ""),
+                "seed": run.get("seed"),
+                "layer": str(name),
+                "obs": fget(body, ("d4_orbits_obs",), float, None),
+                "null": fget(body, ("d4_orbits_null_mean",), float, None),
+                "obs_lo": float(obs_ci[0]) if isinstance(obs_ci, list) and len(obs_ci) == 2 else None,
+                "obs_hi": float(obs_ci[1]) if isinstance(obs_ci, list) and len(obs_ci) == 2 else None,
+                "enrich": fget(body, ("d4_enrichment_ratio",), float, None),
+                "enrich_lo": float(enr_ci[0]) if isinstance(enr_ci, list) and len(enr_ci) == 2 else None,
+                "enrich_hi": float(enr_ci[1]) if isinstance(enr_ci, list) and len(enr_ci) == 2 else None,
+                "p": fget(body, ("d4_perm_p_value",), float, None),
+                "top1": fget(body, ("d4_top1_mass_obs",), float, None),
+                "top1_null": fget(body, ("d4_top1_mass_null_mean",), float, None),
+                "top1_p": fget(body, ("d4_top1_mass_perm_p_value",), float, None),
+                "n_filters": fget(body, ("total_filters",), float, None),
+                "unique_raw": fget(body, ("unique_raw_patterns",), float, None),
+                "src": entry["rel"],
+            })
+    return out, entry["rel"]
 
 
-def _top_motif_gallery(trajs):
+def _top_motif_gallery(trajs=None):
     """Fallback gallery: final-epoch top D4 orbits of the naive b1.58 headline run.
 
     BitConv2d is preferred because a 3x3 slice there is a native kernel; the
     dense BitLinear slices are a chunked fallback. Uniform orbits (all nine
-    entries equal or all zero) carry no shape information and are dropped
+    entries equal, or all zero) carry no shape information and are dropped
     unless they are all that exists.
     """
     pooled = {}
@@ -699,7 +765,17 @@ def _top_motif_gallery(trajs):
     for fam in ("vgg11", "mlp"):
         rid = HEADLINE[fam]["naive"]
         for ds in DATASETS:
-            path = os.path.join(RESULTS_ROOT, ds, fam, rid, "seed_42", "metrics.jsonl")
+            path = None
+            for root in (os.path.join(RESULTS_ROOT, "phase2_core"), RESULTS_ROOT):
+                cand = os.path.join(root, ds, fam, rid, "seed_42", "metrics.jsonl")
+                if os.path.exists(cand):
+                    path = cand
+                    break
+            if path is None:
+                cand = os.path.join(RESULTS_ROOT, ds, fam, rid, "seed_42", "metrics.jsonl")
+                path = cand if os.path.exists(cand) else None
+            if path is None:
+                continue
             rows = _load_jsonl(path)
             if not rows:
                 continue
@@ -743,101 +819,94 @@ def _top_motif_gallery(trajs):
 
 def fig2_orbits(rc, trajs):
     plt = setup_style()
-    hist, gallery = _orbit_payload(rc)
-    fig = plt.figure(figsize=(7.2, 4.9))
-    gs = fig.add_gridspec(3, 4, height_ratios=[1.25, 0.92, 0.92],
-                          hspace=0.62, wspace=0.32)
+    layers, src = _orbit_layers(rc)
+    fig = plt.figure(figsize=(7.2, 5.2))
+    gs = fig.add_gridspec(3, 4, height_ratios=[1.25, 0.85, 0.85],
+                          hspace=0.75, wspace=0.45)
 
-    ax_r = fig.add_subplot(gs[0, :2])
-    drawn = False
-    if hist:
-        emp = _hist_curve(hist, "empirical")
-        nul = _hist_curve(hist, "null")
-        if emp is not None:
-            ax_r.plot(emp[0], emp[1], color=C_TERNARY, lw=1.6,
-                      label="empirical ternary filters")
-            drawn = True
-        if nul is not None:
-            ax_r.plot(nul[0], nul[1], color=C_NULL, lw=1.4, ls="--",
-                      label="spatial-permutation null")
-            drawn = True
-        ax_r.set_xscale("log")
-        ax_r.set_yscale("log")
-        ax_r.set_xlabel("D4 orbit rank")
-        ax_r.set_ylabel("orbit mass (share)")
-        ax_r.set_title("(a) D4 orbit mass, empirical versus permutation null", loc="left")
-        ax_r.legend()
-        SOURCES["Fig. 2"] = [gallery[1]] if gallery and gallery[1] else []
-    Panel("Fig. 2", "orbit mass", ax_r, None if drawn else "no D4 orbit receipt")
+    ax_a = fig.add_subplot(gs[0, :2])
+    ax_b = fig.add_subplot(gs[0, 2:])
 
-    ax_c = fig.add_subplot(gs[0, 2:])
-    if drawn and hist:
-        emp = _hist_curve(hist, "empirical")
-        nul = _hist_curve(hist, "null")
-        if emp is not None and nul is not None:
-            m = min(len(emp[0]), len(nul[0]))
-            ax_c.plot(np.arange(1, m + 1), np.asarray(emp[1][:m]) / np.maximum(nul[1][:m], 1e-12),
-                      color=C_ACCENT, lw=1.5)
-            ax_c.axhline(1.0, color=C_NULL, lw=0.9, ls=":")
-            ax_c.set_xscale("log")
-            ax_c.set_xlabel("D4 orbit rank")
-            ax_c.set_ylabel("empirical / null mass")
-            ax_c.set_title("(b) orbit concentration excess over the null", loc="left")
-            Panel("Fig. 2", "concentration excess", ax_c)
-        else:
-            Panel("Fig. 2", "concentration excess", ax_c, "null histogram absent")
+    picked = []
+    if layers:
+        # one configuration, the naive convolutional run, first seed present
+        for ds in DATASETS:
+            cand = [l for l in layers if l["dataset"] == ds and l["family"] == "vgg11"
+                    and "naive" in l["run"]]
+            if not cand:
+                continue
+            seeds = sorted({l["seed"] for l in cand if l["seed"] is not None})
+            if not seeds:
+                continue
+            picked.append((ds, [l for l in cand if l["seed"] == seeds[0]]))
+    for ds, rows in picked:
+        rows.sort(key=lambda r: _layer_order(r["layer"]))
+        x = np.arange(len(rows))
+        obs = [r["obs"] for r in rows]
+        nul = [r["null"] for r in rows]
+        col = C_CIFAR if ds == "cifar10" else C_FMNIST
+        ax_a.plot(x, obs, marker="o", markersize=3, color=col, lw=1.3,
+                  label=f"observed, {DS_LABEL[ds]}")
+        ax_a.plot(x, nul, marker="s", markersize=3, color=col, lw=1.1, ls="--",
+                  alpha=0.75, label=f"spatial-permutation null, {DS_LABEL[ds]}")
+        lo = [r["obs_lo"] for r in rows]
+        hi = [r["obs_hi"] for r in rows]
+        if all(v is not None for v in lo) and all(v is not None for v in hi):
+            ax_a.fill_between(x, lo, hi, color=col, alpha=0.16, lw=0)
+        ax_b.errorbar(x, [r["enrich"] for r in rows],
+                      yerr=[[r["enrich"] - r["enrich_lo"] if r["enrich_lo"] is not None else 0
+                             for r in rows],
+                            [r["enrich_hi"] - r["enrich"] if r["enrich_hi"] is not None else 0
+                             for r in rows]],
+                      marker="o", markersize=3, lw=1.2, color=col, capsize=2,
+                      label=DS_LABEL[ds])
+        ax_b.axhline(1.0, color=C_NULL, lw=0.9, ls=":")
+        names = [_short_layer(r["layer"]) for r in rows]
+        for ax in (ax_a, ax_b):
+            ax.set_xticks(np.arange(len(rows)))
+            ax.set_xticklabels(names, rotation=45, ha="right", fontsize=6)
+    if picked:
+        ax_a.set_ylabel("occupied $D_4$ orbits")
+        ax_a.set_title("(a) $D_4$ orbit classes, observed vs null", loc="left", fontsize=8)
+        ax_a.legend(fontsize=5.8, loc="lower right")
+        ax_b.set_ylabel("$R$ = null / observed")
+        ax_b.set_title("(b) enrichment $R$, 95% interval", loc="left", fontsize=8)
+        ax_b.legend(fontsize=6)
+        Panel("Fig. 2", "orbit classes", ax_a)
+        Panel("Fig. 2", "enrichment", ax_b)
+        SOURCES["Fig. 2"] = [src] if src else []
     else:
-        Panel("Fig. 2", "concentration excess", ax_c, "no D4 orbit receipt")
+        Panel("Fig. 2", "orbit classes", ax_a, "no permutation-null receipt")
+        Panel("Fig. 2", "enrichment", ax_b, "no permutation-null receipt")
 
-    cards = []
-    if gallery and isinstance(gallery[0], list) and gallery[0] and isinstance(gallery[0][0], dict):
-        for item in gallery[0][:8]:
-            grid = dig(item, "grid", "pattern", "matrix")
-            share = fget(item, ("share", "mass", "freq", "count"), float, None)
-            oid = fget(item, ("orbit_id", "orbit", "id", "motif_id"), int, None)
-            if grid is not None:
-                cards.append({"grid": np.asarray(grid, dtype=int), "share": share,
-                              "id": oid})
-    if not cards:
-        cards = [{"grid": np.asarray(c["grid"], dtype=int), "share": c["share"],
-                  "id": c["orbit_id"]} for c in _top_motif_gallery(trajs)]
-        srcs = sorted({c.get("source") for c in _top_motif_gallery(trajs)
-                       if c.get("source")})
-        if srcs:
-            SOURCES["Fig. 2"] = srcs
+    cards = _top_motif_gallery(trajs)
+    if cards:
+        SOURCES.setdefault("Fig. 2", [])
+        for c in {c["source"] for c in cards if c.get("source")}:
+            if c not in SOURCES["Fig. 2"]:
+                SOURCES["Fig. 2"].append(c)
     for i in range(8):
         r, c = (1 + i // 4, i % 4)
         ax = fig.add_subplot(gs[r, c])
         if i < len(cards):
-            _draw_filter(ax, cards[i])
+            _draw_filter(ax, {"grid": np.asarray(cards[i]["grid"], dtype=int),
+                              "share": cards[i]["share"], "id": cards[i]["orbit_id"]})
+        elif cards:
+            ax.set_axis_off()
         else:
             Panel("Fig. 2", f"gallery cell {i + 1}", ax, "no learned orbit gallery")
     save_fig(fig, "fig2_d4_orbits")
 
 
-def _hist_curve(hist, which):
-    """(ranks, mass) curve of one wave from an orbit histogram receipt."""
-    rows = [r for r in hist if isinstance(r, dict)
-            and str(dig(r, "wave", "kind", "series", "source") or "").lower().startswith(
-                which[:4])]
-    if not rows:
-        rows = hist if which == "empirical" else []
-    pairs = []
-    for r in rows:
-        if not isinstance(r, dict):
-            continue
-        rank = fget(r, ("rank", "orbit_rank", "k"), int, None)
-        mass = fget(r, ("mass", "share", "count", "freq", "occupancy", "n"), float, None)
-        if mass is None:
-            continue
-        pairs.append((rank if rank is not None else -1, mass))
-    if not pairs:
-        return None
-    pairs.sort(key=lambda p: (-p[1], p[0]))
-    mass = np.asarray([p[1] for p in pairs], dtype=float)
-    if mass.max() > 1.0:
-        mass = mass / mass.sum()
-    return np.arange(1, len(mass) + 1), mass
+def _layer_order(name):
+    """Sort key that follows the module numbering inside a layer name."""
+    digits = [int(t) for t in str(name).replace("_", ".").split(".") if t.isdigit()]
+    return (str(name).split(".")[0], digits)
+
+
+def _short_layer(name):
+    parts = str(name).split(".")
+    return ".".join(parts[-2:]) if len(parts) > 2 else str(name)
 
 
 def _draw_filter(ax, card):
@@ -865,68 +934,148 @@ def _draw_filter(ax, card):
 
 
 # --------------------------------------------------------------------------
-# Figure 3: spectral geometry and curvature trajectories
+# Figure 3: spectra, curvature, and flip-rate dynamics
 # --------------------------------------------------------------------------
-def _layer_series(rc):
-    """Per-layer trajectory records: {key: {layer: (epochs, values)}}."""
-    rows, notes = rc.records("spectral", "hessian")
+def _spectral_series(rc):
+    """Effective rank of ternary weight matrices across snapshot checkpoints.
+
+    Receipt shape: runs[].snapshots[tag].weights[layer] = {kind, erank, ...}.
+    Returns {(dataset, family, run, seed): {layer: [(tag, erank)]}} plus the
+    receipt path.
+    """
+    entry = rc.first("spectral")
+    if not entry:
+        return {}, {}
+    data = entry["data"]
+    runs = data.get("runs") if isinstance(data, dict) else None
+    if not isinstance(runs, list):
+        return {}, {}
     out = {}
-    for r in rows:
-        layer = dig(r, "layer", "module", "name")
-        if layer is None:
+    for run in runs:
+        snaps = run.get("snapshots") if isinstance(run, dict) else None
+        if not isinstance(snaps, dict):
             continue
-        epoch = fget(r, ("epoch", "step"), float, None)
-        for key, paths in (
-            ("erank", ("erank", "effective_rank", "erank_raw")),
-            ("hess", ("top_eigenvalue", "hessian_top_eigenvalue", "lambda_max",
-                      "hessian.top_eigenvalue")),
-            ("flip", ("flip_rate", "sfr", "sign_flip_rate")),
-        ):
-            val = fget(r, paths, float, None)
-            if val is None:
+        key = (str(run.get("dataset") or ""), str(run.get("family") or ""),
+               str(run.get("run_id") or ""), run.get("seed"))
+        per_layer = {}
+        for tag, body in snaps.items():
+            weights = body.get("weights") if isinstance(body, dict) else None
+            if not isinstance(weights, dict):
                 continue
-            slot = out.setdefault(key, {}).setdefault(str(layer), ([], []))
-            slot[0].append(epoch if epoch is not None else len(slot[0]))
-            slot[1].append(val)
-    return out, notes
+            for layer, val in weights.items():
+                if not isinstance(val, dict):
+                    continue
+                er = val.get("erank")
+                if not isinstance(er, (int, float)):
+                    continue
+                per_layer.setdefault(str(layer), []).append((_tag_order(tag), float(er)))
+        if per_layer:
+            for v in per_layer.values():
+                v.sort()
+            out[key] = per_layer
+    return out, {"path": entry["rel"]}
+
+
+def _tag_order(tag):
+    t = str(tag)
+    return (1, 10 ** 9) if t == "final" else (0, int(t) if t.isdigit() else 0)
+
+
+def _hessian_runs(rc):
+    """Top Hessian eigenvalue per run from the Hessian receipt."""
+    entry = rc.first("hessian")
+    if not entry:
+        return [], None
+    data = entry["data"]
+    runs = data.get("runs") if isinstance(data, dict) else None
+    if not isinstance(runs, list):
+        return [], None
+    out = []
+    for r in runs:
+        if not isinstance(r, dict):
+            continue
+        lam = fget(r, ("lambda_max", "top_eigenvalue", "hessian_top_eigenvalue"), float, None)
+        if lam is None:
+            continue
+        out.append({"dataset": str(r.get("dataset") or ""),
+                    "family": str(r.get("family") or ""),
+                    "run": str(r.get("run_id") or ""),
+                    "seed": r.get("seed"),
+                    "quant": "ternary" if "b158" in str(r.get("run_id") or "") else "fp32",
+                    "lam": lam,
+                    "trace": fget(r, ("hutchinson_trace_per_param",), float, None)})
+    return out, entry["rel"]
 
 
 def fig3_spectral(rc, trajs):
     plt = setup_style()
-    series, notes = _layer_series(rc)
+    spec, spec_src = _spectral_series(rc)
+    hess, hess_src = _hessian_runs(rc)
     fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.9))
 
     ax = axes[0]
-    if series.get("erank"):
-        for layer, (xs, ys) in _pick_layers(series["erank"]):
-            ax.plot(xs, ys, lw=1.3, marker="o", markersize=2.5, label=layer)
-        ax.set_xlabel("epoch")
-        ax.set_ylabel("effective rank")
-        ax.set_title("(a) spectral geometry", loc="left")
-        ax.legend(fontsize=6)
+    drew = False
+    key = None
+    for cand in sorted(spec, key=lambda k: (k[1] != "vgg11", k[0] != "cifar10", str(k))):
+        if "naive" in cand[2] and cand[1] == "vgg11" and cand[0] == "cifar10":
+            key = cand
+            break
+    if key is None and spec:
+        key = sorted(spec)[0]
+    if key is not None:
+        per_layer = spec[key]
+        names = sorted(per_layer, key=_layer_order)
+        if len(names) > 6:
+            idx = np.linspace(0, len(names) - 1, 6).round().astype(int)
+            names = [names[i] for i in idx]
+        for name in names:
+            pts = per_layer[name]
+            xs = [p[0][1] if p[0][0] == 1 else p[0][1] for p in pts]
+            ys = [p[1] for p in pts]
+            labels = ["final" if p[0][0] == 1 else str(p[0][1]) for p in pts]
+            ax.plot(np.arange(len(ys)), ys, marker="o", markersize=2.5, lw=1.1,
+                    label=_short_layer(name))
+            if not drew:
+                ax.set_xticks(np.arange(len(labels)))
+                ax.set_xticklabels(labels, rotation=45, ha="right", fontsize=6)
+            drew = True
+        ax.set_xlabel("checkpoint")
+        ax.set_ylabel("effective rank of $\\widetilde{W}$")
+        ax.set_title("(a) weight spectra", loc="left", fontsize=8)
+        ax.legend(fontsize=5.5, ncol=2)
         Panel("Fig. 3", "effective rank", ax)
+        SOURCES["Fig. 3"] = [spec_src.get("path")]
     else:
         Panel("Fig. 3", "effective rank", ax, "no spectral receipt")
 
     ax = axes[1]
-    if series.get("hess"):
-        layers = sorted(series["hess"])
-        vals = [np.mean(series["hess"][l][1]) for l in layers]
-        order = np.argsort(layers)
-        ax.plot(np.arange(len(layers)), [vals[i] for i in order], marker="o",
-                color=C_ACCENT, lw=1.3)
-        ax.set_yscale("log")
-        ax.set_xticks(np.arange(len(layers)))
-        ax.set_xticklabels([layers[i] for i in order], rotation=45, ha="right",
-                           fontsize=6)
+    if hess:
+        groups = {}
+        for h in hess:
+            groups.setdefault((h["family"], h["quant"]), []).append(h["lam"])
+        names = sorted(groups)
+        labels = [f"{FAM_LABEL.get(f, f)}\n{q}" for f, q in names]
+        vals = [float(np.mean(groups[k])) for k in names]
+        errs = [mean_ci(groups[k])[1] for k in names]
+        cols = [C_TERNARY if q == "ternary" else C_FP32 for _, q in names]
+        ax.bar(np.arange(len(names)), vals, yerr=errs, color=cols, width=0.6,
+               capsize=2, error_kw={"lw": 0.8})
+        finite = [v for v in vals if v and not _isnan(v)]
+        if finite and max(finite) / max(min(finite), 1e-12) > 8:
+            ax.set_yscale("log")
+        ax.set_xticks(np.arange(len(names)))
+        ax.set_xticklabels(labels, fontsize=6)
         ax.set_ylabel("top Hessian eigenvalue")
-        ax.set_title("(b) curvature by depth", loc="left")
+        ax.set_title("(b) curvature", loc="left", fontsize=8)
         Panel("Fig. 3", "top Hessian eigenvalue", ax)
+        SOURCES.setdefault("Fig. 3", [])
+        if hess_src:
+            SOURCES["Fig. 3"] = [s for s in SOURCES.get("Fig. 3", []) if s] + [hess_src]
     else:
         Panel("Fig. 3", "top Hessian eigenvalue", ax, "no Hessian receipt")
 
     ax = axes[2]
-    drawn = False
+    drew = False
     for ds in DATASETS:
         for fam in FAMILIES:
             pick = [t for t in trajs if t.dataset == ds and t.family == fam
@@ -937,83 +1086,96 @@ def fig3_spectral(rc, trajs):
             flip = [v for v in t.flip if not _isnan(v)]
             if not flip:
                 continue
-            ax.plot(t.epochs, flip, lw=1.3, ls="-" if ds == "cifar10" else "--",
+            ax.plot(t.epochs, flip, lw=1.2, ls="-" if ds == "cifar10" else "--",
                     color=C_CIFAR if fam == "vgg11" else C_FMNIST,
                     label=f"{FAM_LABEL[fam]}, {DS_LABEL[ds]}")
-            drawn = True
-    if drawn:
+            drew = True
+    if drew:
         ax.set_yscale("log")
         ax.set_xlabel("epoch")
-        ax.set_ylabel("sign-flip rate")
-        ax.set_title("(c) latent flip rate", loc="left")
-        ax.legend(fontsize=6)
+        ax.set_ylabel("ternary sign-flip rate")
+        ax.set_title("(c) flip rate", loc="left", fontsize=8)
+        ax.legend(fontsize=5.5)
         Panel("Fig. 3", "flip rate", ax)
     else:
         Panel("Fig. 3", "flip rate", ax, "no flip-rate telemetry")
-    SOURCES["Fig. 3"] = notes + _sources_of(
-        [t for t in trajs if t.family in FAMILIES], DATASETS, FAMILIES)
     fig.tight_layout()
     save_fig(fig, "fig3_spectral_curvature")
-
-
-def _pick_layers(slot, limit=6):
-    """Up to `limit` layers, evenly spaced in the module ordering."""
-    names = sorted(slot)
-    if len(names) > limit:
-        idx = np.linspace(0, len(names) - 1, limit).round().astype(int)
-        names = [names[i] for i in idx]
-    return [(n, slot[n]) for n in names]
 
 
 # --------------------------------------------------------------------------
 # Figure 4: accuracy versus plasticity-loss frontier
 # --------------------------------------------------------------------------
 def _plasticity_records(rc):
-    rows, notes = rc.records("plasticity")
+    """Warm-start adaptation probes under distribution shift."""
+    entry = rc.first("plasticity")
+    if not entry:
+        return [], []
+    data = entry["data"]
+    probes = None
+    if isinstance(data, dict):
+        for key in ("probes", "results", "records"):
+            if isinstance(data.get(key), list):
+                probes = data[key]
+                break
+    if probes is None:
+        return [], []
     out = []
-    for r in rows:
-        method = dig(r, "method", "impl", "label", "quant", "variant", "name")
-        fam = dig(r, "family", "arch", "architecture")
-        acc = fget(r, ("adapt_acc", "after_shift_acc", "shift_acc", "accuracy",
-                       "post_shift_accuracy"), float, None)
-        rec = fget(r, ("flip_recovery", "recovery", "flip_rate_recovery",
-                       "recovered_flip_rate", "delta_flip"), float, None)
-        base = fget(r, ("base_acc", "pretrain_acc", "clean_acc"), float, None)
+    for r in probes:
+        if not isinstance(r, dict):
+            continue
+        acc = fget(r, ("adapted_task_acc", "adapt_acc", "post_shift_accuracy"), float, None)
+        rec = fget(r, ("flip_rate_overall", "flip_recovery", "flip_rate"), float, None)
         if acc is None or rec is None:
             continue
-        out.append({"method": str(method or "?"), "family": str(fam or "?"),
-                    "acc": acc, "rec": rec, "base": base})
-    return out, notes
+        quant = str(r.get("quant") or "")
+        out.append({"method": "fp32" if quant in ("none", "fp32", "") else f"b158_{quant}",
+                    "family": str(r.get("family") or ""),
+                    "task": str(r.get("task") or ""),
+                    "dataset": str(r.get("dataset") or ""),
+                    "acc": acc, "rec": rec,
+                    "static": fget(r, ("static_acc",), float, None),
+                    "retention": fget(r, ("retention",), float, None),
+                    "quant": "fp32" if quant in ("none", "fp32", "") else "ternary"})
+    return out, [entry["rel"]]
 
 
 def fig4_plasticity(rc):
     plt = setup_style()
     recs, notes = _plasticity_records(rc)
-    fig, ax = plt.subplots(figsize=(4.6, 3.4))
+    fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
     if not recs:
-        Panel("Fig. 4", "frontier", ax, "no plasticity receipt")
+        Panel("Fig. 4", "adaptation", axes[0], "no plasticity receipt")
+        Panel("Fig. 4", "retention", axes[1], "no plasticity receipt")
     else:
         marker = {"mlp": "o", "vgg11": "s"}
-        colour = {"ternary": C_TERNARY, "fp32": C_FP32, "b158": C_TERNARY,
-                  "1.58": C_TERNARY, "full": C_FP32, "fp": C_FP32}
-        groups = {}
-        for r in recs:
-            key = (r["method"].lower(), r["family"].lower())
-            groups.setdefault(key, []).append(r)
-        for (method, fam), items in sorted(groups.items()):
-            xs = [i["rec"] for i in items]
-            ys = [i["acc"] for i in items]
-            col = next((v for k, v in colour.items() if k in method), C_ACCENT)
-            ax.scatter(xs, ys, marker=marker.get(fam, "d"), s=34, alpha=0.85,
-                       color=col, edgecolor="white", linewidth=0.4,
-                       label=f"{method} / {FAM_LABEL.get(fam, fam)}")
-            if len(items) > 1:
-                ax.plot(xs, ys, color=col, lw=0.7, alpha=0.5, ls=":")
-        ax.set_xlabel("flip-rate recovery under shift")
-        ax.set_ylabel("adaptation accuracy")
-        ax.legend(fontsize=6, ncol=1)
-        ax.set_title("Accuracy versus plasticity-loss frontier", loc="left")
-        Panel("Fig. 4", "frontier", ax)
+        colour = {"ternary": C_TERNARY, "fp32": C_FP32}
+        for ax, ykey, ylab, title in (
+                (axes[0], "acc", "adaptation accuracy after shift", "(a) adaptation"),
+                (axes[1], "retention", "retention of the original task", "(b) forgetting")):
+            drew = False
+            for q in ("ternary", "fp32"):
+                for fam in FAMILIES:
+                    sub = [r for r in recs if r["quant"] == q and r["family"] == fam]
+                    if not sub:
+                        continue
+                    ys = [r[ykey] if r[ykey] is not None else float("nan") for r in sub]
+                    if all(_isnan(v) for v in ys):
+                        continue
+                    ax.scatter([r["rec"] for r in sub], ys,
+                               marker=marker.get(fam, "d"), s=26, alpha=0.85,
+                               color=colour[q], edgecolor="white", linewidth=0.4,
+                               label=f"{q}, {FAM_LABEL.get(fam, fam)}")
+                    drew = True
+            ax.set_xlabel("ternary flip rate under shift")
+            ax.set_ylabel(ylab)
+            ax.set_title(title, loc="left")
+            if drew:
+                ax.legend(fontsize=5.5)
+        Panel("Fig. 4", "adaptation", axes[0])
+        Panel("Fig. 4", "retention", axes[1],
+              None if any(r["retention"] is not None for r in recs) else
+              "retention absent from the receipt")
     SOURCES["Fig. 4"] = notes
     fig.tight_layout()
     save_fig(fig, "fig4_plasticity_frontier")
@@ -1022,121 +1184,184 @@ def fig4_plasticity(rc):
 # --------------------------------------------------------------------------
 # Figure 5: packed ternary kernel performance
 # --------------------------------------------------------------------------
-IMPL_COLOUR = {"packed": C_TERNARY, "ternary": C_TERNARY, "triton": C_TERNARY,
-               "cuda": C_ACCENT, "fp16": C_CIFAR, "half": C_CIFAR,
-               "fp32": C_FP32, "float": C_FP32}
-
-
 def _impl_colour(name):
     low = str(name).lower()
-    for key, col in IMPL_COLOUR.items():
-        if key in low:
-            return col
-    return C_ACCENT
+    if "grouped" in low:
+        return C_ACCENT
+    if "ternary" in low or "packed" in low or "triton" in low:
+        return C_TERNARY
+    if "fp16" in low or "bf16" in low or "half" in low:
+        return C_CIFAR
+    if "fp32" in low or "float" in low:
+        return C_FP32
+    return C_STAB
+
+
+def _is_ternary(impl):
+    low = str(impl).lower()
+    return "ternary" in low or "packed" in low or "triton" in low
 
 
 def _kernel_records(rc):
-    entry = rc.first("kernels")
+    """Latency and footprint records, one dict per measured configuration."""
+    out = []
+    notes = []
+    for entry in rc.of("kernels"):
+        data = entry["data"]
+        recs, _path = find_records(data)
+        if not recs:
+            continue
+        added = False
+        for r in recs:
+            if not isinstance(r, dict):
+                continue
+            impl = dig(r, "kernel", "impl", "implementation", "backend", "name", "variant")
+            if impl is None:
+                continue
+            batch = fget(r, ("batch", "batch_size", "bs"), float, None)
+            lat = fget(r, ("latency.median_us", "latency_us", "median_us", "us"), float, None)
+            if lat is None:
+                lat = fget(r, ("latency.median_ms", "latency_ms", "median_ms", "time_ms"),
+                           float, None)
+                if lat is not None:
+                    lat *= 1e3
+            mem = fget(r, ("footprint_mb", "memory_mb", "mem_mb"), float, None)
+            if mem is None:
+                wb = fget(r, ("weight_bytes", "bytes"), float, None)
+                if wb is not None:
+                    mem = wb / 1e6
+            col = fget(r, ("collapse_ratio", "collapse_rate", "collapse", "cr"), float, None)
+            case = str(r.get("case_id") or "")
+            layer = case.split("/")[1] if case.count("/") >= 2 else None
+            out.append({"impl": str(impl), "batch": batch, "lat_us": lat, "mem_mb": mem,
+                        "collapse": col, "family": str(r.get("family") or ""),
+                        "layer": layer, "case": case,
+                        "bits": fget(r, ("bits_per_param",), float, None)})
+            added = True
+        if added:
+            notes.append(entry["rel"])
+    return out, notes
+
+
+def _crossover_points(rc):
+    """Grouped-tap speedup against the measured collapse ratio."""
+    entry = rc.first("kernels_crossover", "kernels")
     if not entry:
         return [], None
-    recs, path = find_records(entry["data"])
+    data = entry["data"]
     out = []
-    for r in (recs or []):
-        if not isinstance(r, dict):
-            continue
-        impl = dig(r, "impl", "implementation", "kernel", "variant", "backend", "name")
-        batch = fget(r, ("batch", "batch_size", "bs", "B"), float, None)
-        lat = fget(r, ("latency_us", "median_us", "us", "time_us", "latency.latency_us",
-                       "latency.median_us", "latency_us_median"), float, None)
-        if lat is None:
-            lat = fget(r, ("latency_ms", "median_ms", "time_ms"), float, None)
-            if lat is not None:
-                lat *= 1e3
-        mem = fget(r, ("footprint_mb", "memory_mb", "mem_mb", "bytes"), float, None)
-        if mem is not None and mem > 1e6:      # bytes
-            mem /= 1e6
-        col = fget(r, ("collapse_rate", "collapse", "density_collapse", "cr"), float, None)
-        out.append({"impl": str(impl or "?"), "batch": batch, "lat_us": lat,
-                    "mem_mb": mem, "collapse": col})
+    cross_ref = []
+    for block in ([data] if isinstance(data, dict) else []):
+        for item in block.get("crossover", []) or []:
+            if not isinstance(item, dict):
+                continue
+            for p in item.get("points", []) or []:
+                if not isinstance(p, dict):
+                    continue
+                sp = fget(p, ("speedup", "speedup_dense_over_grouped"), float, None)
+                cr = fget(p, ("collapse_ratio",), float, None)
+                if sp is None or cr is None:
+                    continue
+                out.append({"layer": str(item.get("layer") or ""),
+                            "batch": item.get("batch"), "collapse": cr, "speedup": sp})
+            cross_ref.append({"layer": str(item.get("layer") or ""),
+                              "batch": item.get("batch"),
+                              "cross": fget(item, ("measured_crossover_collapse_ratio",),
+                                            float, None),
+                              "analytic": fget(item, ("analytic_prediction_r_star",),
+                                               float, None)})
     return out, entry["rel"]
 
 
 def fig5_kernels(rc):
     plt = setup_style()
-    recs, src = _kernel_records(rc)
-    fig, axes = plt.subplots(1, 3, figsize=(7.4, 2.9))
+    recs, srcs = _kernel_records(rc)
+    cross, cross_src = _crossover_points(rc)
+    fig, axes = plt.subplots(1, 3, figsize=(7.6, 2.9))
 
-    ax = axes[0]
+    # representative case: the heaviest layer that has the most kernels measured
+    case = None
     timed = [r for r in recs if r["lat_us"] and r["batch"]]
     if timed:
-        groups = {}
+        best = None
         for r in timed:
+            key = (r["family"], r["layer"])
+            n = len({(x["impl"], x["batch"]) for x in timed
+                     if (x["family"], x["layer"]) == key})
+            if best is None or n > best[0]:
+                best = (n, key)
+        if best:
+            case = best[1]
+
+    ax = axes[0]
+    rows = [r for r in timed if case and (r["family"], r["layer"]) == case]
+    if rows:
+        groups = {}
+        for r in rows:
             groups.setdefault(r["impl"], []).append(r)
-        for impl, items in sorted(groups.items()):
+        for impl, items in sorted(groups.items(), key=lambda kv: (not _is_ternary(kv[0]), kv[0])):
             items.sort(key=lambda r: r["batch"])
             ax.plot([r["batch"] for r in items], [r["lat_us"] for r in items],
-                    marker="o", markersize=3, color=_impl_colour(impl), label=impl)
+                    marker="o", markersize=3, lw=1.2, color=_impl_colour(impl),
+                    ls="-" if _is_ternary(impl) else "--", label=impl)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")
         ax.set_xlabel("batch size")
         ax.set_ylabel("latency ($\\mu$s)")
-        ax.set_title("(a) latency versus batch", loc="left")
-        ax.legend(fontsize=6)
+        ax.set_title(f"(a) latency, {_short_layer(case[1] or '')}", loc="left", fontsize=8)
+        ax.legend(fontsize=5.5)
         Panel("Fig. 5", "latency", ax)
     else:
         Panel("Fig. 5", "latency", ax, "no kernel latency receipt")
 
     ax = axes[1]
-    mem = [r for r in recs if r["mem_mb"]]
+    mem = {}
+    for r in [r for r in recs if r["mem_mb"] and case and
+              (r["family"], r["layer"]) == case]:
+        mem.setdefault(r["impl"], r["mem_mb"])
     if mem:
-        best = {}
-        for r in mem:
-            key = r["impl"]
-            if key not in best or r["mem_mb"] > best[key]["mem_mb"]:
-                best[key] = r
-        names = sorted(best)
-        vals = [best[n]["mem_mb"] for n in names]
-        ax.bar(np.arange(len(names)), vals,
-               color=[_impl_colour(n) for n in names], width=0.62)
-        ax.set_xticks(np.arange(len(names)))
-        ax.set_xticklabels(names, rotation=45, ha="right", fontsize=6)
-        ax.set_ylabel("weight footprint (MB)")
-        ax.set_title("(b) memory footprint", loc="left")
+        names = sorted(mem, key=lambda n: mem[n])
+        ax.barh(np.arange(len(names)), [mem[n] for n in names],
+                color=[_impl_colour(n) for n in names], height=0.62)
+        ax.set_yticks(np.arange(len(names)))
+        ax.set_yticklabels(names, fontsize=5.5)
+        ax.set_xlabel("weight footprint (MB)")
+        ax.set_title("(b) footprint", loc="left", fontsize=8)
         Panel("Fig. 5", "memory", ax)
     else:
         Panel("Fig. 5", "memory", ax, "no kernel memory receipt")
 
     ax = axes[2]
-    cross = [r for r in recs if r["collapse"] is not None and r["lat_us"] and r["batch"]]
     if cross:
-        by_collapse = {}
-        for r in cross:
-            by_collapse.setdefault(r["collapse"], []).append(r)
-        xs, ys = [], []
-        for cr, items in sorted(by_collapse.items()):
-            tern = [r for r in items if "packed" in r["impl"].lower()
-                    or "ternary" in r["impl"].lower() or "triton" in r["impl"].lower()]
-            ref = [r for r in items if r not in tern]
-            if not tern or not ref:
-                continue
-            t = np.mean([r["lat_us"] for r in tern])
-            f = np.mean([r["lat_us"] for r in ref])
-            xs.append(cr)
-            ys.append(f / t)
-        if xs:
-            ax.plot(xs, ys, marker="o", markersize=3, color=C_TERNARY)
-            ax.axhline(1.0, color=C_NULL, lw=0.9, ls=":")
-            ax.set_xlabel("collapse rate")
-            ax.set_ylabel("reference / ternary latency")
-            ax.set_title("(c) break-even crossover", loc="left")
-            Panel("Fig. 5", "crossover", ax)
-        else:
-            Panel("Fig. 5", "crossover", ax, "no paired baseline at equal collapse")
+        for layer in sorted({c["layer"] for c in cross}):
+            for b in sorted({c["batch"] for c in cross if c["layer"] == layer}):
+                pts = sorted((c for c in cross if c["layer"] == layer and c["batch"] == b),
+                             key=lambda c: c["collapse"])
+                ax.plot([p["collapse"] for p in pts], [p["speedup"] for p in pts],
+                        marker="o", markersize=2.6, lw=1.1,
+                        label=f"{_short_layer(layer)}, B{b}")
+        for ref in cross_ref_block(rc):
+            if ref.get("cross"):
+                ax.axvline(float(ref["cross"]), color=C_NULL, lw=0.8, ls=":")
+        ax.axhline(1.0, color=C_NULL, lw=0.9, ls=":")
+        ax.set_xlabel("collapse ratio")
+        ax.set_ylabel("dense / grouped latency")
+        ax.set_title("(c) break-even", loc="left", fontsize=8)
+        ax.legend(fontsize=5.0)
+        Panel("Fig. 5", "crossover", ax)
     else:
         Panel("Fig. 5", "crossover", ax, "no kernel crossover receipt")
-    SOURCES["Fig. 5"] = [src] if src else []
+    SOURCES["Fig. 5"] = [s for s in (srcs + ([cross_src] if cross_src else [])) if s]
     fig.tight_layout()
     save_fig(fig, "fig5_kernel_performance")
+
+
+def cross_ref_block(rc):
+    """Measured crossover rows from the sweep receipt."""
+    entry = rc.first("kernels")
+    if not entry or not isinstance(entry["data"], dict):
+        return []
+    return [r for r in entry["data"].get("crossover", []) or [] if isinstance(r, dict)]
 
 
 # --------------------------------------------------------------------------
@@ -1156,17 +1381,25 @@ def accuracy_matrix():
                "packed_2bit_weight_mb", "fp32_weight_mb")
     out = {m: {} for m in metrics}
     srcs = []
+    sweep_root = os.path.join(RESULTS_ROOT, "phase2_core")
     for ds in DATASETS:
         for fam, ladder in LADDERS.items():
             for run in ladder:
-                for path in sorted(glob.glob(os.path.join(
-                        RESULTS_ROOT, ds, fam, run, "seed_*", "summary.json"))):
+                paths = []
+                if os.path.isdir(sweep_root):
+                    paths += sorted(glob.glob(os.path.join(
+                        sweep_root, ds, fam, run, "seed_*", "summary.json")))
+                paths += sorted(glob.glob(os.path.join(
+                    RESULTS_ROOT, ds, fam, run, "seed_*", "summary.json")))
+                for path in paths:
                     seed = int(os.path.basename(os.path.dirname(path)).split("_")[1])
                     with open(path) as fh:
-                        s = json.load(fh)
+                        summary = json.load(fh)
                     for m in metrics:
-                        if m in s:
-                            out[m].setdefault((run, ds, fam), {})[seed] = float(s[m])
+                        if m in summary:
+                            slot = out[m].setdefault((run, ds, fam), {})
+                            if seed not in slot:
+                                slot[seed] = float(summary[m])
                     rel = os.path.relpath(path, REPO)
                     if rel not in srcs:
                         srcs.append(rel)
@@ -1612,29 +1845,24 @@ def summary_latency(rc):
 
 
 def summary_crossover(rc):
-    recs, _ = _kernel_records(rc)
-    cross = [r for r in recs if r["collapse"] is not None and r["lat_us"]]
-    if not cross:
+    """One sentence on the measured break-even from the sweep receipt."""
+    pts, _ = _crossover_points(rc)
+    if not pts:
         return PENDING
-    wins, losses = [], []
     by_cr = {}
-    for r in cross:
-        by_cr.setdefault(round(float(r["collapse"]), 4), []).append(r)
-    for cr, items in sorted(by_cr.items()):
-        tern = [r["lat_us"] for r in items if any(k in r["impl"].lower()
-                                                 for k in ("packed", "ternary", "triton"))]
-        ref = [r["lat_us"] for r in items if not any(
-            k in r["impl"].lower() for k in ("packed", "ternary", "triton"))]
-        if not tern or not ref:
-            continue
-        ratio = float(np.mean(ref)) / float(np.mean(tern))
-        (wins if ratio > 1.0 else losses).append((cr, ratio))
+    for p in pts:
+        by_cr.setdefault(round(float(p["collapse"]), 4), []).append(float(p["speedup"]))
+    curve = sorted((cr, float(np.mean(v))) for cr, v in by_cr.items())
+    wins = [(cr, s) for cr, s in curve if s > 1.0]
     if not wins:
-        return ("holds no advantage over a dense baseline anywhere in the measured "
-                "range, so we report the boundary as not reached")
-    return (f"wins up to a collapse rate of ${max(w[0] for w in wins):.2f}$ with a best "
-            f"measured ratio of ${max(w[1] for w in wins):.2f}\\times$, and loses beyond "
-            f"that")
+        return ("shows no advantage over the dense packed path anywhere in the measured "
+                "collapse range, so the boundary is reported as not reached")
+    best_cr, best_s = max(wins, key=lambda t: t[1])
+    if len(wins) == len(curve):
+        return (f"wins across the whole measured range, reaching ${best_s:.2f}\\times$ at a "
+                f"collapse ratio of ${best_cr:.2f}$")
+    return (f"wins up to a collapse ratio of ${max(w[0] for w in wins):.2f}$, best "
+            f"${best_s:.2f}\\times$ at ${best_cr:.2f}$, and loses beyond that boundary")
 
 
 def summary_falsification(rc):
@@ -1821,11 +2049,17 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
 # self-test: synthetic receipts, to prove the adapters before the real ones land
 # --------------------------------------------------------------------------
 def write_synthetic_receipts(root):
-    """Write one receipt per kind with the shape paper/RECEIPT_CONTRACT.md states."""
+    """Write one receipt per kind with the shape the sibling threads emit.
+
+    The shapes mirror scripts/phase2_telemetry.py, scripts/probe_permutation_null.py,
+    scripts/probe_spectral.py, scripts/probe_plasticity.py and
+    scripts/bench_kernels.py on feat/phase2-core and feat/phase2-kernels, so the
+    self-test exercises the same keys the real artifacts will carry.
+    """
     rng = np.random.default_rng(7)
     os.makedirs(root, exist_ok=True)
 
-    def layer(name, n_slices, seed):
+    def layer_row(name, n_slices, seed):
         r = np.random.default_rng(seed)
         cr = float(np.clip(r.normal(0.92, 0.05), 0.6, 1.05))
         d4 = int(r.integers(2200, 2862))
@@ -1836,95 +2070,208 @@ def write_synthetic_receipts(root):
                 "H_emp_raw": 12.0, "H_null": 14.0,
                 "E_U_null": raw / cr, "delta_H_struct": float(2.0 + r.normal(0, 0.2)),
                 "collapse_ratio": cr, "excess_collapse": 1 - cr,
-                "zero_frac": 0.34, "pos_frac": 0.33, "neg_frac": 0.33,
-                "parametric_bootstrap": {"p_value_le_obs": 0.001}}
+                "parametric_bootstrap": {"n_boot": 1000, "p_value_le_obs": 0.001,
+                                         "null_U_mean": raw / cr}}
 
+    # ---- multiseed telemetry (phase2_telemetry.py) ----
     runs = []
     for ds in ("cifar10", "fmnist"):
-        for fam, layers in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0",
-                                     "hidden_blocks.2.0", "head"]),
-                            ("vgg11", ["features.0", "features.4", "features.8",
-                                       "features.11", "features.15", "features.18",
-                                       "features.22", "features.25",
-                                       "classifier.0", "classifier.4"])):
+        for fam, names in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0",
+                                    "hidden_blocks.2.0", "head"]),
+                           ("vgg11", ["features.0", "features.4", "features.8",
+                                      "features.11", "features.15", "features.18",
+                                      "features.22", "features.25",
+                                      "classifier.0", "classifier.4"])):
             for rung in ("naive", "stab"):
-                rid = ("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized") \
-                    if fam == "mlp" else \
-                    ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized")
+                rid = (("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized")
+                       if fam == "mlp" else
+                       ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized"))
                 for seed in (42, 137, 256, 512, 1024):
-                    curve = []
-                    for ep in range(0, 61, 5):
-                        f = 1.0 - 0.10 * (1 - np.exp(-ep / 12.0))
-                        f += float(rng.normal(0, 0.002))
-                        curve.append({"epoch": ep,
-                                      "occupancy": 0.70 * f,
-                                      "null_occupancy": 0.70 * 1.0,
-                                      "collapse_ratio": f,
-                                      "delta_H_struct": 2.2 * (1 - np.exp(-ep / 10.0)),
-                                      "flip_rate": 0.003 * float(np.exp(-ep / 25.0))})
                     runs.append({"dataset": ds, "family": fam, "run_id": rid,
                                  "seed": seed,
-                                 "layers": [layer(n, 40000, seed + i)
-                                            for i, n in enumerate(layers)],
-                                 "curve": curve})
+                                 "layers": [layer_row(n, 40000, seed + i)
+                                            for i, n in enumerate(names)]})
     _dump(os.path.join(root, "multiseed_telemetry.json"),
-          {"kind": "telemetry", "runs": runs})
+          {"generated_at": "2026-12-23T00:00:00+00:00",
+           "protocol": {"seeds_present": [42, 137, 256, 512, 1024]},
+           "runs": runs})
 
-    hist = []
-    for wave, scale in (("empirical", 1.0), ("null", 0.55)):
-        for rank in range(1, 61):
-            hist.append({"wave": wave, "rank": rank,
-                         "mass": float(scale * 0.6 / rank ** 1.1)})
-    gallery = []
-    for i, gid in enumerate((9841, 1234, 4357, 19681, 5461, 0, 3280, 9840)):
-        gallery.append({"orbit_id": gid, "share": float(0.10 / (i + 1)),
-                        "grid": decode_pattern(gid).tolist()})
-    _dump(os.path.join(root, "orbit_hist.json"),
-          {"kind": "orbits", "orbit_hist": hist, "top_orbits": gallery,
-           "protocol": {"null_definition": "per-filter multiset permuted over the "
-                                           "nine cells, independently per slice"}})
+    # ---- permutation null (probe_permutation_null.py) ----
+    pn_runs = []
+    for ds in ("cifar10", "fmnist"):
+        for fam, names in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0"]),
+                           ("vgg11", ["features.0", "features.4", "features.8",
+                                      "features.15", "features.22"])):
+            for rung in ("naive", "stab"):
+                rid = (("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized")
+                       if fam == "mlp" else
+                       ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized"))
+                for seed in (42, 137, 256, 512, 1024):
+                    r = np.random.default_rng(seed)
+                    lay = {}
+                    for i, n in enumerate(names):
+                        obs = float(r.integers(1200, 2400))
+                        nul = obs * float(r.uniform(1.05, 1.25))
+                        enr = nul / obs
+                        lay[n] = {"layer": {
+                            "total_filters": 40000 + i,
+                            "unique_raw_patterns": int(obs * 4.2),
+                            "d4_orbits_obs": int(obs),
+                            "d4_orbits_null_mean": nul,
+                            "d4_orbits_null_sd": 12.0,
+                            "d4_orbits_obs_ci95": [obs - 20, obs + 20],
+                            "d4_enrichment_ratio": enr,
+                            "d4_enrichment_ci95": [enr * 0.98, enr * 1.02],
+                            "d4_perm_p_value": 0.001,
+                            "d4_entropy_obs": 10.9,
+                            "d4_top1_mass_obs": 0.031,
+                            "d4_top1_mass_null_mean": 0.018,
+                            "d4_top1_mass_perm_p_value": 0.002,
+                            "d4z2_orbits_obs": int(obs / 2),
+                            "d4z2_orbits_null_mean": nul / 2,
+                            "d4z2_enrichment_ratio": enr,
+                            "d4z2_perm_p_value": 0.001,
+                            "null_mode": "layer", "n_perm": 1000, "n_boot": 500}}
+                    pn_runs.append({"dataset": ds, "family": fam, "run_id": rid,
+                                    "seed": seed, "layers": lay})
+    _dump(os.path.join(root, "permutation_null.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00",
+           "probe": "spatial permutation null for D4/D4xZ2 orbit concentration",
+           "runs": pn_runs})
 
-    spec, hess = [], []
-    for i, name in enumerate(("features.0", "features.4", "features.8",
-                              "features.15", "features.22")):
-        for ep in range(0, 41, 5):
-            spec.append({"layer": name, "epoch": ep,
-                         "erank": float(40 + 20 * i * 0.2 + 10 * np.exp(-ep / 15.0)),
-                         "flip_rate": float(0.003 * np.exp(-ep / 20.0))})
-            hess.append({"layer": name, "epoch": ep,
-                         "top_eigenvalue": float(3.0 + 6.0 * i + 4 * np.exp(-ep / 12.0))})
-    _dump(os.path.join(root, "spectral_probe.json"),
-          {"kind": "spectral", "records": spec})
-    _dump(os.path.join(root, "hessian_probe.json"),
-          {"kind": "hessian", "records": hess})
+    # ---- spectral (probe_spectral.py, mode=spectral) ----
+    spec_runs = []
+    for ds in ("cifar10", "fmnist"):
+        for fam, names in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0"]),
+                           ("vgg11", ["features.0", "features.4", "features.8",
+                                      "features.15", "features.22"])):
+            for rung in ("naive", "stab"):
+                rid = (("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized")
+                       if fam == "mlp" else
+                       ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized"))
+                snaps = {}
+                for tag in ("5", "10", "20", "40", "final"):
+                    step = 0 if tag == "final" else int(tag)
+                    weights = {}
+                    for i, n in enumerate(names):
+                        weights[n] = {"kind": "ternary_quantized",
+                                      "shape": [64, 64],
+                                      "erank": float(30 + 6 * i + 12 * np.exp(-step / 20.0)),
+                                      "srank": 2.0, "spectral_norm": 1.5,
+                                      "nuclear_norm": 40.0,
+                                      "top_sv_normalized": [1.0, 0.6, 0.4]}
+                    snaps[tag] = {"weights": weights,
+                                  "activations": {}}
+                spec_runs.append({"dataset": ds, "family": fam, "run_id": rid,
+                                  "seed": 256, "snapshots": snaps})
+    _dump(os.path.join(root, "spectral.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00", "mode": "spectral",
+           "runs": spec_runs})
 
-    plast = []
-    for method, base, rec in (("b158_naive_mlp", 0.62, 0.11),
-                              ("b158_naive_conv", 0.78, 0.07),
-                              ("b158_stab_conv", 0.83, 0.19),
-                              ("fp32_mlp", 0.64, 0.34),
-                              ("fp32_conv", 0.86, 0.41)):
-        fam = "mlp" if "mlp" in method else "vgg11"
-        for seed in (42, 137, 256, 512, 1024):
-            r = np.random.default_rng(seed)
-            plast.append({"method": method, "family": fam,
-                          "adapt_acc": float(base + r.normal(0, 0.01)),
-                          "flip_recovery": float(rec + r.normal(0, 0.01))})
-    _dump(os.path.join(root, "plasticity_probe.json"),
-          {"kind": "plasticity", "records": plast})
+    # ---- hessian (probe_spectral.py, mode=hessian) ----
+    hess_runs = []
+    for ds in ("cifar10", "fmnist"):
+        for fam in ("mlp", "vgg11"):
+            for rung in ("naive", "stab"):
+                rid = (("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized")
+                       if fam == "mlp" else
+                       ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized"))
+                for seed in (42, 256):
+                    hess_runs.append({"dataset": ds, "family": fam, "run_id": rid,
+                                      "seed": seed,
+                                      "lambda_max": float(8.0 + 5 * (fam == "vgg11")
+                                                          + np.random.default_rng(seed).normal(0, 0.4)),
+                                      "hutchinson_trace_per_param": 3.1e-3,
+                                      "probe_sec": 12.0, "peak_vram_mb": 900.0})
+    _dump(os.path.join(root, "hessian.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00", "mode": "hessian",
+           "runs": hess_runs})
 
+    # ---- plasticity (probe_plasticity.py) ----
+    probes = []
+    for ds in ("cifar10",):
+        for fam, base in (("mlp", 0.62), ("vgg11", 0.82)):
+            for rung, quant, flip in (("naive", "b158", 0.11), ("stab", "b158", 0.18),
+                                      ("fp32", "none", 0.37)):
+                rid = {"naive": "m6_b158_naive" if fam == "mlp" else "v6_b158_naive",
+                       "stab": "m7_b158_stabilized" if fam == "mlp" else "v7_b158_stabilized",
+                       "fp32": "m5_aug_smooth_fp32_peak" if fam == "mlp"
+                               else "v5_aug_smooth_fp32_peak"}[rung]
+                for task in ("label_perm", "subset5", "noise"):
+                    for seed in (42,):
+                        r = np.random.default_rng(seed)
+                        adapt = float(base + r.normal(0, 0.01) + 0.02 * (task == "noise"))
+                        probes.append({"dataset": ds, "family": fam, "run_id": rid,
+                                       "seed": seed, "task": task, "quant": quant,
+                                       "static_acc": base + 0.02,
+                                       "retention": adapt - 0.03,
+                                       "forget": 0.05,
+                                       "adapted_task_acc": adapt,
+                                       "flip_rate_overall": flip + float(r.normal(0, 0.01)),
+                                       "dead_zone_frozen_of_dead": 0.6,
+                                       "hysteresis": 0.1 if rung == "stab" else 0.0})
+    _dump(os.path.join(root, "plasticity.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00",
+           "probe": "warm-start adaptation (plasticity-loss)",
+           "n_probes": len(probes), "probes": probes})
+
+    # ---- kernel latency (bench_kernels.py --stage mm/conv) ----
     kern = []
-    for impl, mul in (("packed_ternary", 1.0), ("fp16_cublas", 1.35 * 32 / 32),
-                      ("fp32_cublas", 2.6)):
-        for collapse in (0.0, 0.25, 0.5, 0.75, 0.9):
-            for batch in (1, 8, 32, 128, 512):
-                lat = 12.0 * mul * (1.0 + batch / 64.0) * (1.35 - 0.5 * collapse)
-                kern.append({"impl": impl, "batch": batch, "collapse_rate": collapse,
-                             "latency_us": float(lat),
-                             "footprint_mb": float(1.21 * mul / 1.2)})
-    _dump(os.path.join(root, "kernels", "bench.json"),
-          {"kind": "kernels", "device": "synthetic RTX 4060 Laptop sm_89",
-           "results": kern})
+    for spec_name, fam, shape in (("cifar10/features.3", "conv2d",
+                                   {"ic": 128, "oc": 256, "h": 16, "w": 16}),
+                                  ("cifar10/hidden.0", "matmul", {"n": 512, "k": 512})):
+        for impl, mul, bits in (("torch_fp32", 2.6, 32.0), ("torch_fp16", 1.0, 16.0),
+                                ("torch_bf16", 1.05, 16.0),
+                                ("ternary_conv2d_packed", 0.9, 2.0),
+                                ("ternary_conv2d_grouped", 0.75, 2.0),
+                                ("ternary_mm_packed", 0.85, 2.0)):
+            if fam == "matmul" and "conv" in impl:
+                continue
+            if fam == "conv2d" and "_mm" in impl:
+                continue
+            for b in (1, 16, 64, 256):
+                nparams = (shape.get("oc", shape.get("n", 0))
+                           * (shape.get("ic", 0) * 9 if fam == "conv2d" else shape.get("k", 0)))
+                kern.append({
+                    "case_id": f"{fam}/{spec_name.split('/')[-1]}/B{b}",
+                    "family": fam, "kernel": impl,
+                    "precision": "fp32" if "fp32" in impl else "fp16",
+                    "shape": shape, "batch": b,
+                    "latency": {"median_ms": 0.012 * mul * (1 + b / 64.0)},
+                    "weight_bytes": int(nparams * bits / 8),
+                    "bits_per_param": bits,
+                    "weight_gbps": 120.0, "gflops": 40.0,
+                    "flops": 1e9, "peak_vram_mb": 210.0,
+                })
+    _dump(os.path.join(root, "kernels", "latency.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00",
+           "device": "synthetic RTX 4060 Laptop sm_89", "records": kern})
+
+    # ---- kernel crossover (bench_kernels.py --stage sweep) ----
+    points, blocks = [], []
+    for layer, oc in (("cifar10/features.3", 256), ("cifar10/features.6", 512)):
+        for b in (1, 16, 64):
+            pts = []
+            for cr in (0.30, 0.45, 0.60, 0.75, 0.90, 1.00):
+                speed = float(9.0 * oc / (9.0 * oc + oc * (1 - cr) * 1.0)) * (1 + 0.6 * cr)
+                speed = float(np.clip(speed, 0.6, 1.6))
+                pts.append({"collapse_ratio": cr, "u_frac": (1 - cr) * 0.05,
+                            "dense_ms": 0.010, "grouped_ms": 0.010 / speed,
+                            "speedup": speed})
+                points.append({"layer": layer, "batch": b,
+                               "collapse_ratio": cr, "speedup": speed})
+            blocks.append({"layer": layer, "batch": b, "oc": oc,
+                           "measured_crossover_collapse_ratio": 0.82,
+                           "analytic_prediction_r_star": 9.0 / (9.0 + oc) * 0 + 0.034,
+                           "at_collapse_ratio_1_speedup": pts[-1]["speedup"],
+                           "at_collapse_ratio_min_speedup": pts[0]["speedup"],
+                           "min_collapse_ratio_sampled": pts[0]["collapse_ratio"],
+                           "points": pts})
+    _dump(os.path.join(root, "kernels", "crossover.json"),
+          {"generated_at": "2026-12-23T00:00:00+00:00",
+           "protocol": {"kernels": "grouped vs dense packed ternary conv"},
+           "points": points, "crossover": blocks,
+           "measured_collapse_reference": {"cifar10/vgg11/features.4": 0.708}})
 
     _dump(os.path.join(root, "falsification.json"),
           {"kind": "falsification",
@@ -1944,13 +2291,69 @@ def _dump(path, obj):
         json.dump(obj, fh, indent=1)
 
 
+def write_synthetic_runs(res_root):
+    """A synthetic run tree: per-epoch metrics plus per-seed summaries."""
+    for ds in DATASETS:
+        for fam, ladder in LADDERS.items():
+            for run in ladder:
+                is_fp32 = "fp32" in run
+                for seed in (42, 137, 256, 512, 1024):
+                    base = os.path.join(res_root, "phase2_core", ds, fam, run,
+                                        f"seed_{seed}")
+                    os.makedirs(base, exist_ok=True)
+                    rng = np.random.default_rng(seed + len(run))
+                    acc = {"mlp": 0.60, "vgg11": 0.90}[fam] + float(rng.normal(0, 0.004))
+                    if "fp32" in run:
+                        acc += 0.01
+                    if "stab" in run:
+                        acc += 0.02
+                    rows = []
+                    for ep in range(0, 60, 5):
+                        row = {"epoch": ep, "train_loss": 1.0, "val_acc": acc,
+                               "peak_vram_mb": 200.0}
+                        if not is_fp32:
+                            tel = {}
+                            for li, name in enumerate(
+                                    ("hidden_blocks.0.0", "hidden_blocks.1.0",
+                                     "hidden_blocks.2.0", "head") if fam == "mlp" else
+                                    ("features.0", "features.4", "features.8")):
+                                shrink = (1.0 - 0.12 * (1 - np.exp(-ep / 12.0))
+                                          + float(rng.normal(0, 0.004)))
+                                if fam == "vgg11" and li == 1:
+                                    shrink -= 0.06
+                                tel[name] = {"total_slices": 4000,
+                                             "unique_raw": 13000 * shrink,
+                                             "E_U_null": 13000.0,
+                                             "collapse_ratio": shrink,
+                                             "delta_H_struct": 2.2 * (1 - np.exp(-ep / 10.0)),
+                                             "sfr": 0.003 * float(np.exp(-ep / 25.0)),
+                                             "unique_d4": 2400, "unique_d4z2": 1200,
+                                             "top_motifs": [[9841, 90], [1234, 60], [4357, 40],
+                                           [5461, 35], [3280, 30], [9840, 28],
+                                           [19681, 22], [0, 18]]}
+                            tel["_mean"] = {"sfr": 0.003 * float(np.exp(-ep / 25.0))}
+                            row["quant_telemetry"] = tel
+                        rows.append(json.dumps(row))
+                    with open(os.path.join(base, "metrics.jsonl"), "w") as fh:
+                        fh.write("\n".join(rows) + "\n")
+                    _dump(os.path.join(base, "summary.json"),
+                          {"dataset": ds, "family": fam, "run_id": run, "seed": seed,
+                           "best_val_acc": acc, "final_val_acc": acc - 0.002,
+                           "ece": 0.05, "erank": 60.0 if fam == "vgg11" else 300.0,
+                           "peak_vram_mb": 200.0, "total_train_sec": 100.0,
+                           "packed_2bit_weight_mb": 1.2, "fp32_weight_mb": 18.9})
+
+
 def self_test():
     """Run the whole pipeline against synthetic receipts and assert completeness."""
     import tempfile
     root = tempfile.mkdtemp(prefix="tc-receipts-")
     out = tempfile.mkdtemp(prefix="tc-paper-out-")
+    res = tempfile.mkdtemp(prefix="tc-results-")
     write_synthetic_receipts(root)
+    write_synthetic_runs(res)
     set_outputs(out)
+    set_results_root(res)
     rc = Receipts([root])
     trajs, n_phase2, n_committed = all_trajectories(rc)
     acc, acc_src = accuracy_matrix()
@@ -1972,6 +2375,7 @@ def self_test():
     pending = [m for m in MISSING]
     missing_macros = [k for k, v in ctx.items() if str(v).strip() == "MISSING"]
     print(f"\nself-test receipts: {root}")
+    print(f"self-test run tree: {res}")
     print(f"self-test output:   {out}")
     print(f"trajectories: {n_phase2} from receipts, {n_committed} backfill")
     print(f"seeds: {ctx.get('nSeedsAll')} ({ctx.get('seedList')})")
@@ -1994,7 +2398,8 @@ def main(argv=None):
     ap.add_argument("--from-receipts", action="store_true",
                     help="fast path: regenerate figures and tables from saved receipts")
     ap.add_argument("--receipts", default=ARTIFACT_ROOT,
-                    help="Phase 2 receipt root (default artifacts/phase2)")
+                    help="comma separated Phase 2 receipt roots "
+                         "(default artifacts/phase2, then results/phase2_core)")
     ap.add_argument("--strict", action="store_true",
                     help="exit nonzero if any figure panel lacks a receipt")
     ap.add_argument("--dump", action="store_true", help="print the receipt index and exit")
@@ -2011,7 +2416,9 @@ def main(argv=None):
         set_outputs(args.outdir)
     os.makedirs(FIGDIR, exist_ok=True)
     os.makedirs(TABDIR, exist_ok=True)
-    rc = Receipts([args.receipts])
+    roots = [p.strip() for p in args.receipts.split(",") if p.strip()]
+    roots += [p for p in EXTRA_RECEIPT_ROOTS if p not in roots]
+    rc = Receipts(roots)
     if args.dump:
         print(rc.dump())
         return 0
