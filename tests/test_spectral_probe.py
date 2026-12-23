@@ -88,3 +88,12 @@ def test_power_iteration_reports_dominant_negative_curvature():
     out = ps.power_and_trace([w], loss_fn, torch.device("cpu"),
                              n_power=200, n_hutch=8, seed=5)
     assert abs(out["lambda_max"] + 9.0) < 1e-6
+
+
+def test_erank_fraction_exposes_saturation():
+    # 16 rows, 400 columns: at most 16 nonzero singular values, so the raw erank
+    # is capped by the sample count and the fraction must say so.
+    mat = torch.randn(16, 400, dtype=torch.float64).numpy()
+    blk = ps.spectrum_block(mat)
+    assert blk["erank"] <= 16.000001
+    assert 0.0 < blk["erank_frac_of_min_dim"] <= 1.000001

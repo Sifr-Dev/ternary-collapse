@@ -99,9 +99,16 @@ def spectrum_block(mat: np.ndarray, topk: int = 10) -> dict:
     if mat.size == 0 or min(mat.shape) == 0:
         return {"shape": list(mat.shape), "erank": 0.0, "srank": 0.0}
     s = np.linalg.svd(mat.astype(np.float64), compute_uv=False)
+    er = eff_rank(s)
+    min_dim = int(min(mat.shape))
     return {
         "shape": list(mat.shape),
-        "erank": eff_rank(s),
+        "erank": er,
+        # A feature matrix with fewer rows than columns cannot exceed rank n_rows,
+        # so erank saturates at min(shape) for wide activation maps. The fraction
+        # of that cap makes the saturation visible instead of looking like a
+        # genuine full-rank result.
+        "erank_frac_of_min_dim": float(er / min_dim) if min_dim else 0.0,
         "srank": srank(s),
         "spectral_norm": float(s[0]) if s.size else 0.0,
         "nuclear_norm": float(s.sum()),
