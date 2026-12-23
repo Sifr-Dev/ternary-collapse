@@ -1,126 +1,110 @@
 # Receipt contract for the Phase 2 paper
 
-What `scripts/make_paper_figures.py` reads, so a receipt lands in a figure the
-first time rather than after a rework pass. Receipts stay owned by the thread
-that produces them; the paper thread only reads them.
+What `scripts/make_paper_figures.py` reads, written against the receipts that
+`feat/phase2-core` and `feat/phase2-kernels` actually emit. Receipts stay owned
+by the thread that produces them; the paper thread only reads them.
 
-## Discovery
+## Roots
 
-Any `*.json` under `artifacts/phase2/` (recursively) is loaded and classified by
-its own top-level `kind` field, else by filename, else by the shape of its keys:
+Scanned in order, later roots skipped on a duplicate path:
 
-| kind | filename hints | signature |
+1. `artifacts/phase2/` (the Phase 2 receipts)
+2. `results/phase2_core/` (the five-seed sweep tree, for per-epoch telemetry and
+   per-seed summaries)
+
+A receipt is classified by its own `probe` / `mode` / `kind` field, then by
+filename, then by key shape, so a new filename in one of these trees is picked
+up as long as it keeps the field names below.
+
+| receipt | kind | feeds |
 |---|---|---|
-| `telemetry` | telemetry, collapse, multiseed, seed_sweep | has `runs[]` with `layers[]`, or a `curve[]` |
-| `orbits` | orbit, motif, d4 | has `orbit_hist` / `orbits` / `orbit_mass` |
-| `spectral` | spectral, erank, flip | per-layer rows with `erank` or `flip_rate` |
-| `hessian` | hessian, curvature, eigen | rows with `top_eigenvalue` |
-| `plasticity` | plasticity, shift, adapt | rows with `adapt_acc` / `flip_recovery` |
-| `kernels` | kernel, bench | rows with `impl` and `latency_us` |
-| `falsification` | falsification, control | rows with `verdict` |
+| `multiseed_telemetry.json` | telemetry | Table 3, collapse macros, depth profile |
+| `*/metrics.jsonl` under the sweep tree | telemetry curves | Figure 1, Figure 3c |
+| `permutation_null.json` | orbits | Figure 2a, 2b, orbit macros |
+| `spectral.json` | spectral | Figure 3a |
+| `hessian.json` | hessian | Figure 3b, curvature sentence |
+| `plasticity.json` | plasticity | Figure 4, plasticity sentence |
+| `kernels/latency.json` | kernels | Figure 5a, 5b, Table 4 |
+| `kernels/crossover.json` | kernels_crossover | Figure 5c, crossover sentence |
+| a falsification receipt with `verdict` rows | falsification | Table 5 |
 
-Failing all of that, a note in `artifacts/phase2/README.md` is enough: say which
-file is which kind.
+Every quantity is read through key aliases, and a record only needs the columns
+its panel claims. An absent column renders as missing rather than as zero.
 
-Values are read through key aliases, so any one of the listed spellings works.
-A record only needs the columns it claims; absent columns render as missing
-rather than as zero.
+## Per receipt
 
-## Per kind
+### `multiseed_telemetry.json` (phase2_telemetry.py)
 
-### `telemetry` (Figure 1, Figure 3c, Table 3, collapse macros)
+Unchanged from `results/phase2_telemetry.json`: `runs[]` with `dataset`,
+`family`, `run_id`, `seed`, `layers[]`. Each layer needs `layer`,
+`total_slices`, `unique_raw`, `unique_d4`, `unique_d4z2`,
+`orbit_reduction_raw_over_d4`, `collapse_ratio`, `delta_H_struct`,
+`E_U_null` and `parametric_bootstrap.p_value_le_obs`.
 
-```json
-{"kind": "telemetry",
- "runs": [
-   {"dataset": "cifar10", "family": "vgg11", "run_id": "v6_b158_naive",
-    "seed": 42, "quant": "b158",
-    "layers": [ <same layer dicts as results/phase2_telemetry.json> ],
-    "curve": [
-      {"epoch": 0, "occupancy": 0.999, "null_occupancy": 0.999,
-       "collapse_ratio": 1.0, "delta_H_struct": 0.04, "flip_rate": 0.031}
-    ]}]}
-```
+An optional per-run `curve` list of
+`{epoch, occupancy, null_occupancy, collapse_ratio, delta_H_struct, flip_rate}`
+would put Figure 1 on this receipt directly. Without it, Figure 1 reads the
+per-epoch `quant_telemetry` blocks in `results/phase2_core/<ds>/<fam>/<run>/seed_<s>/metrics.jsonl`,
+which already carry `unique_raw`, `E_U_null`, `collapse_ratio`, `delta_H_struct`
+and `sfr` per layer plus the `_mean` aggregate, and that is enough.
 
-`curve` gives Figure 1 its per-epoch panels; without it the figure falls back to
-the committed `metrics.jsonl`. `layers` needs `layer`, `total_slices`,
-`unique_raw`, `unique_d4`, `unique_d4z2`, `collapse_ratio`,
-`delta_H_struct`, `orbit_reduction_raw_over_d4` and
-`parametric_bootstrap.p_value_le_obs`; those already exist in
-`results/phase2_telemetry.json`, so a run entry per seed is the whole change.
+### `permutation_null.json` (probe_permutation_null.py)
 
-The naive curve is what Figure 1 plots. If the stabilized rungs also carry a
-`curve`, say so and I will add them as thin reference lines.
+`runs[].layers[layer][mode]` with `d4_orbits_obs`, `d4_orbits_null_mean`,
+`d4_orbits_obs_ci95`, `d4_enrichment_ratio`, `d4_enrichment_ci95`,
+`d4_perm_p_value`, `d4_top1_mass_obs`, `d4_top1_mass_null_mean`,
+`unique_raw_patterns` and `total_filters`. The `layer` mode is read as the
+primary null; the `filter` mode is kept in the receipt and not plotted.
 
-### `orbits` (Figure 2a and 2b)
+Figure 2a is occupied orbit classes against the null mean per layer, 2b is the
+enrichment ratio with its bootstrap interval. The archetype gallery is not a
+separate receipt: it decodes the final-epoch `top_motifs` of the naive headline
+run through the same base-3 codec and D4 canonicalizer the repository tests, so
+the drawn grids are the canonical representatives of the orbits the receipt
+counts.
 
-```json
-{"kind": "orbits",
- "orbit_hist": [
-   {"wave": "empirical", "rank": 1, "orbit_id": 1234, "mass": 0.0431},
-   {"wave": "null",      "rank": 1, "orbit_id": 99,   "mass": 0.0021}
- ],
- "top_orbits": [
-   {"orbit_id": 1234, "share": 0.0431, "grid": [[-1,0,1],[0,1,0],[1,0,-1]]}
- ],
- "protocol": {"null_definition": "per-filter multiset permuted over the nine cells"}}
-```
+### `spectral.json` (probe_spectral.py, mode spectral)
 
-`orbit_hist` should carry enough rank to see the tail (a few hundred ranks is
-plenty). `grid` is a 3x3 array with entries in `{-1,0,1}`; if it is omitted I
-decode the grid from `orbit_id` with the base-3 codec, which gives the canonical
-representative and not the mean filter, so the drawn grid would differ.
+`runs[].snapshots[tag].weights[layer].erank`, where `tag` is an epoch number
+from `checkpoints_seq` or `final`. Figure 3a plots the trajectory of the naive
+CIFAR-10 VGG-11 run, one line per layer, against snapshot order.
 
-The `protocol.null_definition` string is copied into the paper's description of
-the spatial-permutation null, so it must say what the null actually permutes.
+### `hessian.json` (probe_spectral.py, mode hessian)
 
-### `spectral` and `hessian` (Figure 3a and 3b)
+`runs[]` with `dataset`, `family`, `run_id`, `seed`, `lambda_max` and
+`hutchinson_trace_per_param`. Figure 3b is one bar per (family, precision) with
+the across-seed interval.
 
-```json
-{"kind": "spectral",
- "records": [{"layer": "features.4", "epoch": 10, "erank": 41.2, "flip_rate": 0.0031}]}
-{"kind": "hessian",
- "records": [{"layer": "features.4", "epoch": 10, "top_eigenvalue": 12.7}]}
-```
+### `plasticity.json` (probe_plasticity.py)
 
-Any `results` / `records` / `measurements` / `rows` key works.
+`probes[]` with `dataset`, `family`, `run_id`, `seed`, `task`, `quant`,
+`static_acc`, `retention`, `adapted_task_acc`, `flip_rate_overall`. Figure 4a is
+adaptation accuracy against the ternary flip rate, 4b is retention against the
+same axis, coloured by `quant` and marked by family. A `quant` of `none` or
+`fp32` is read as the full-precision arm.
 
-### `plasticity` (Figure 4)
+### `kernels/latency.json` (bench_kernels.py)
 
-```json
-{"kind": "plasticity",
- "records": [{"method": "b158_naive_conv", "family": "vgg11",
-              "adapt_acc": 0.71, "flip_recovery": 0.18}]}
-```
+`records[]` with `case_id` of the form `<family>/<layer>/B<batch>`, `kernel`,
+`batch`, `latency.median_ms`, `weight_bytes`, `bits_per_param` and `shape`.
+Figure 5a plots latency against batch for the heaviest measured case, 5b the
+weight footprint of the same case. `kernel` strings are matched as ternary when
+they contain `ternary`, `packed` or `triton`, and as the reference when they
+contain `fp32`, `fp16` or `bf16`.
 
-`method` should contain `b158` or `ternary` for the ternary arms and `fp32` for
-the reference, because the generated sentence picks the best arm by that string.
+### `kernels/crossover.json` (bench_kernels.py, stage sweep)
 
-### `kernels` (Figure 5, Table 4)
+`crossover[]` with `layer`, `batch`, `measured_crossover_collapse_ratio`,
+`analytic_prediction_r_star` and `points[]` of `{collapse_ratio, speedup}`.
+Figure 5c plots the dense-over-grouped speedup against the collapse ratio per
+layer and batch, with the measured crossover marked.
 
-```json
-{"kind": "kernels", "device": "RTX 4060 Laptop sm_89",
- "results": [{"impl": "packed_ternary", "batch": 32, "collapse_rate": 0.5,
-              "latency_us": 41.2, "footprint_mb": 1.21},
-             {"impl": "fp16_cublas", "batch": 32, "collapse_rate": 0.5,
-              "latency_us": 38.0, "footprint_mb": 3.02}]}
-```
+### Falsification
 
-`impl` must contain `packed`, `ternary` or `triton` for the ternary path and
-`fp16` or `fp32` for the baselines, because the crossover panel pairs them by
-string. `collapse_rate` is the fraction of filters projected onto the
-archetype vocabulary; the crossover panel needs both paths measured at the same
-collapse rate and batch.
-
-### `falsification` (Table 5)
-
-```json
-{"kind": "falsification",
- "records": [{"control": "shuffled_weight", "prediction": "occupancy preserved",
-              "verdict": "holds"}]}
-```
-
-`verdict` starting with `holds` or `pass` counts toward the summary sentence.
+No receipt of this kind is on the branches yet. When one exists it needs rows
+with `control`, `prediction` and `verdict` (a verdict starting with `holds` or
+`pass` counts toward the summary sentence). Until then Table 5 is absent from
+the PDF and the audit fails, which is the intended behaviour.
 
 ## Macros
 
