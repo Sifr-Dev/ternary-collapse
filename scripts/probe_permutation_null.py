@@ -273,7 +273,9 @@ def _analyse_run_task(task) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--roots", nargs="+", default=["results/phase2_core", "results"])
+    ap.add_argument("--roots", nargs="+", default=["results", "results/phase2_core"],
+                    help="later roots win on duplicate keys, so the post prev_q-fix "
+                         "phase2_core sweep supersedes the committed seed-42 checkpoints")
     ap.add_argument("--datasets", default="cifar10,fmnist")
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--seeds", default="")

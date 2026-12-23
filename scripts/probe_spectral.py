@@ -113,18 +113,18 @@ def weight_matrices(model, quant_only: bool) -> dict:
     out = {}
     quant_names = set(find_quant_layers(model))
     for name, mod in model.named_modules():
-        if isinstance(mod, (nn.Linear, nn.Conv2d)):
+        # BitLinear / BitConv2d are not nn.Linear / nn.Conv2d subclasses, so the
+        # quantized layers must be matched by name before the plain check.
+        if name in quant_names:
             W = mod.weight.detach()
-            if name in quant_names:
-                gamma = compute_gamma(W, mod.scale_mode, EPS)
-                Wq = standard_quantize_int(W, gamma, EPS).float()
-                arr = Wq
-                kind = "ternary_quantized"
-            else:
-                if quant_only:
-                    continue
-                arr = W
-                kind = "fp32"
+            gamma = compute_gamma(W, mod.scale_mode, EPS)
+            arr = standard_quantize_int(W, gamma, EPS).float()
+            kind = "ternary_quantized"
+        elif isinstance(mod, (nn.Linear, nn.Conv2d)):
+            if quant_only:
+                continue
+            arr = mod.weight.detach()
+            kind = "fp32"
         else:
             continue
         a = arr.detach().cpu().numpy()
@@ -279,7 +279,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", default="both", choices=["spectral", "hessian", "both"])
-    ap.add_argument("--roots", nargs="+", default=["results/phase2_core", "results"])
+    ap.add_argument("--roots", nargs="+", default=["results", "results/phase2_core"],
+                    help="later roots win on duplicate keys, so the post prev_q-fix "
+                         "phase2_core sweep supersedes the committed seed-42 checkpoints")
     ap.add_argument("--datasets", default="cifar10,fmnist")
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--snapshot-seed", type=int, default=256,
