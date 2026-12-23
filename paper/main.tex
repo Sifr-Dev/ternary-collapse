@@ -64,18 +64,28 @@ matched-sparsity null expectation, is \rhoMlpCifarNaive{} for the dense MLP and
 per-layer parametric-bootstrap $p$ at the resolution floor $p=\pFloor$ in every
 one of the \nConvLayersVgg{} convolutional layers of the naive CIFAR-10 network.
 The entropy deficit above the null is \dhMlpCifarNaive{} bits and
-\dhVggCifarNaive{} bits respectively. A stabilization bundle, which leaves the
-first and last layers unquantized and adds a hysteresis dead-zone, a
-pre-quantization normalization and a separate learning rate and weight decay,
-restores the dense MLP to the null ($\rho=\rhoMlpCifarStab$,
-$p=\pMlpCifarStab$) but leaves the convolutional network collapsed
-($\rho=\rhoVggCifarStab$, $p=\pVggCifarStab$): weight sharing changes how ternary
-quantization interacts with pattern occupancy. We then trace
-the mechanism through spectral geometry, Hessian curvature and a plasticity
-frontier, and quantify what the collapse would buy a packed ternary kernel on
-sm\_89 hardware, including where it does not beat Tensor Cores. A falsification
-audit and a reproducibility statement close the paper; all numbers trace to
-versioned receipts.
+\dhVggCifarNaive{} bits respectively.
+
+The collapse is not distributed across the network. In the dense MLP it is
+carried almost entirely by the widest first quantized layer,
+$\rho=\rhoMlpFirstQuant$ there against $\rho=\rhoMlpDeeperQuant$ on average for
+every deeper quantized layer. That concentration changes what can be claimed
+about stabilization: measured as the fraction of the null's distinct-pattern
+count that a layer fails to use, the stabilized arm reports
+$\excessMlpCifarStab$ against $\excessMlpCifarNaive$ for the naive arm, but it
+also leaves its first and last layers in FP32, so it declines to quantize the one
+layer where the collapse lives. Restricted to the layers both arms
+quantize, the naive-minus-stabilized gap is $\matchGapMin$ to $\matchGapMax$, which
+is indistinguishable from zero. We therefore report the apparent stabilization
+advantage as a quantization-scope artifact rather than a property of the
+hysteresis dead-zone or the schedule, and we keep the mechanism behind the
+first-layer concentration an open question under test.
+
+We then trace the representation through spectral geometry, Hessian curvature and
+a plasticity frontier, and quantify what the collapse would buy a packed ternary
+kernel on sm\_89 hardware, including where it does not beat Tensor Cores. A
+falsification audit and a reproducibility statement close the paper; all numbers
+trace to versioned receipts.
 \end{abstract}
 
 \section{Introduction}
@@ -132,12 +142,13 @@ kernels on an RTX 4060 Laptop (sm\_89).
   \item A \nSeedsAll-seed ablation over two weight-sharing regimes and two
   datasets showing strong, significant collapse in naive ternary training,
   strongest in mid-depth convolutional layers (Section~\ref{sec:results}).
-  \item A dissociation: the stabilization bundle restores the dense MLP to the
-  null but not the spatially shared convolutional network, with the learning
-  rate only control and the shared-layer comparison that separate the parts of
-  the bundle from each other (Section~\ref{sec:stabilisation}), plus a D4 orbit
-  analysis against a spatial-permutation null that locates the geometric effect
-  in the early and middle of the convolutional stack
+  \item A localization of the effect to the widest first quantized layer, and a
+  refutation of the natural stabilization reading of it: on the layers both arms
+  quantize the naive and stabilized arms are statistically indistinguishable, so
+  the apparent stabilization advantage is a quantization-scope artifact
+  (Section~\ref{sec:stabilisation}).
+  \item A D4 orbit analysis against a spatial-permutation null that locates the
+  geometric effect in the early and middle of the convolutional stack
   (Section~\ref{sec:orbitsemp}).
   \item Mechanistic anatomy of the collapse through effective rank, top Hessian
   eigenvalue and flip-rate dynamics (Section~\ref{sec:anatomy}), and the
@@ -373,8 +384,10 @@ and the entropy deficit $\Delta H$ through training for both families and both
 datasets, against the matched-sparsity null expectation. At initialization every
 run sits on its null, $\rho=\rhoInit$: freshly scaled quantized weights are
 close to i.i.d., so this is a calibration check of the null rather than a
-result. Training then moves the layer away from it, and the two families move by
-different amounts.
+result. Training then moves the layer away from it. The layer-mean curves below hide
+where that movement happens, which Section~\ref{sec:bylayer} resolves: it is one
+layer in the dense MLP and the early-to-middle of the stack in the
+convolutional network.
 
 \begin{figure}[t]
 \centering
@@ -417,55 +430,89 @@ by hand.}
 \input{generated/tables/collapse_telemetry.tex}
 \end{table}
 
-\subsection{Collapse is deepest in the middle of the convolutional stack}
+\subsection{The collapse is carried by one layer}
 \label{sec:bylayer}
 
-Collapse is not uniform with depth. In the naive CIFAR-10 VGG-11 the strongest
-collapse is in the mid-depth convolutional layers, while the deepest layers
-return close to the null: the most collapsed layer is \layerMinVggName{} at
-$\rho=\layerMinVggRho$ and the least collapsed convolutional layer is
-\layerMaxVggName{} at $\rho=\layerMaxVggRho$. The classifier layers are the least
-collapsed, and none of them reaches significance: the smallest classifier
-$p$-value is $\classifierPval$ at \classifierPName{}. A plausible reading, which the probes in Section~\ref{sec:anatomy} can only
-partly test, is that early layers see the input directly and late layers sit
-close to the decision surface, leaving the middle of the stack as the place
-where repeated ternary projection has room to build a small vocabulary.
+Collapse is not spread evenly across a network, and its location is the key to
+reading the rest of this section. In the dense MLP with \nSeedMlpCifarNaive{}
+seeds, the first and widest quantized layer, \mlpInputLayer{}, sits at
+$\rho=\rhoMlpFirstQuant$ while the mean over all deeper quantized layers is
+$\rho=\rhoMlpDeeperQuant$ (the lowest of them at $\rho=\rhoMlpDeeperMin$), which
+is the matched-sparsity null to within noise. Almost all of the layer-mean
+collapse reported in Table~\ref{tab:collapse} is therefore one layer, not a
+property of the network.
 
-\subsection{Weight sharing changes the picture}
+In the naive CIFAR-10 VGG-11 the same pattern appears in a spatially spread form.
+The most collapsed layer is \layerMinVggName{} at $\rho=\layerMinVggRho$ and the
+least collapsed convolutional layer is \layerMaxVggName{} at
+$\rho=\layerMaxVggRho$, so the concentration sits in the early and middle of the
+stack and fades toward the classifier. The classifier layers themselves are the
+least collapsed, and none of them reaches significance: the smallest classifier
+$p$-value is $\classifierPval$ at \classifierPName{}.
+
+\begin{table}[t]
+\centering\small
+\caption{Per-run collapse telemetry, mean over seeds with a two-sided 95\%
+Student-$t$ interval where more than one seed exists. $\rho=\Uobs/\mathbb{E}[\Unull]$
+against the matched-sparsity i.i.d.\ null, $\Delta H=\Hnull-\Hemp$ in bits, and
+$p_{\min}$ the smallest per-layer one-sided parametric-bootstrap $p$. Every row
+is generated from the receipt and never edited by hand.}
+\label{tab:collapse}
+\input{generated/tables/collapse_telemetry.tex}
+\end{table}
+
+\subsection{Width and quantization scope, not weight sharing}
 \label{sec:sharing}
 
-In the dense MLP the naive collapse is concentrated almost entirely in the
-widest input-to-hidden map, \mlpInputLayer{} at $\rho=\mlpInputRho$, while the
-remaining dense layers sit at $\rho=\mlpDeepRho$ on average, effectively on the
-null. In the convolutional network it spreads across the early and mid
-convolutional layers and is significant in all of them. This is consistent with weight sharing amplifying quantization
-structure: the same $3\times3$ vocabulary is reused across many channels, so a
-bias toward a few patterns is replicated widely, whereas a dense layer's chunked
-nine-element slices are less constrained by a shared spatial template.
+An earlier reading of these numbers, which we withdraw here, attributed the
+difference between the dense and convolutional families to weight sharing: the
+same $3\times3$ vocabulary reused across many channels, so a bias toward a few
+patterns would be replicated widely. The layer-level data do not support that
+reading. What both families share is that the collapse sits in the first and
+widest quantized layer, or in the early part of a convolutional stack, where the
+filter vocabulary is largest and each pattern competes with the most
+alternatives. What differs is only how many layers fall inside that region: one
+in the MLP, several in VGG-11.
 
-\subsection{The stabilization bundle restores the dense MLP but not the convolution}
+That also removes the reason the two families appeared to behave differently
+under stabilization. The stabilized configuration leaves the first and last
+layers in FP32. In the MLP it therefore excludes the one layer that carries the
+collapse, and in VGG-11 the collapsing layers sit inside the quantized set for
+both arms, so both arms collapse equally: $\rho=\rhoVggCifarNaive$ for the naive
+arm against $\rho=\rhoVggCifarStab$ for the stabilized one. The apparent
+dissociation between the families was a difference in quantization scope, not a
+difference in what weight sharing does.
+
+\subsection{The stabilization advantage is a quantization-scope artifact}
 \label{sec:stabilisation}
 
-The stabilized arm is a bundle, not a single knob: it leaves the first and last
-layers unquantized, adds a hysteresis dead-zone and a pre-quantization RMSNorm,
-and changes the learning rate and weight decay. Attributing the effect below to
-hysteresis alone would therefore be wrong, and the controls that isolate the
-parts are the learning-rate-only runs and the shared-layer comparison recorded in
-the falsification audit (Section~\ref{sec:falsification}). Read as a bundle, it
-removes the dense-MLP collapse: on CIFAR-10
-the collapse ratio rises to $\rho=\rhoMlpCifarStab$ with
-$\Delta H=\dhMlpCifarStab$ bits and $p=\pMlpCifarStab$, and on Fashion-MNIST to
-$\rho=\rhoMlpFmnStab$ with $p=\pMlpFmnStab$. Neither is significant at the
-conventional level.
-% receipt: paper/generated/tables/collapse_telemetry.tex (stabilized rows)
+The stabilized arm is a bundle rather than a single knob: it leaves the first and
+last layers unquantized, adds a hysteresis dead-zone and a pre-quantization
+normalization, and changes the learning rate and weight decay. Its excess
+collapse over the matched-sparsity null, the fraction
+$1-\Uobs/\mathbb{E}[\Unull]$ of the null's distinct-pattern count it fails to
+use, is $\excessMlpCifarStab$ with a 95\% interval of
+$[\excessMlpCifarStabLo,\excessMlpCifarStabHi]$ on the dense CIFAR-10 MLP, against
+$\excessMlpCifarNaive$ $[\excessMlpCifarNaiveLo,\excessMlpCifarNaiveHi]$ for the
+naive arm over \nSeedMlpCifarNaive{} seeds. Read alone that looks like the
+stabilization recipe protecting combinatorial diversity, and it is not.
 
-In the convolutional network the same recipe does not remove the collapse:
-CIFAR-10 stays at $\rho=\rhoVggCifarStab$ with $p=\pVggCifarStab$ and
-Fashion-MNIST at $\rho=\rhoVggFmnStab$ with $p=\pVggFmnStab$, although the
-entropy deficit falls from \dhVggCifarNaive{} to \dhVggCifarStab{} bits. The
-dissociation is the clearest signal in the study. Hysteresis stabilizes the
-dense ternary weight distribution, but spatial sharing reintroduces pattern
-concentration that the recipe does not undo.
+Because the recipe leaves its first and last layers in FP32, the two arms do not
+quantize the same layers, so the comparison is not matched. Restricted to the
+layers both arms quantize, the naive-minus-stabilized gap over
+\matchGapGroups{} dataset and architecture groups is $\matchGapMin$ to
+$\matchGapMax$ with a mean of $\matchGapMean \pm \matchGapHalf$ over \matchGapN{}
+paired differences, which is indistinguishable from zero. The stabilization
+advantage on collapse is entirely accounted for by declining to quantize the
+layer where the collapse occurs. We state this as a refutation rather than a
+refinement: the correct statement is not that the stabilization bundle preserves
+filter diversity, but that it avoids the one place where diversity is lost.
+
+We attribute no mechanism for the collapse itself to hysteresis, and the
+candidate cause remains under test rather than asserted. The falsification arm
+that isolates the pre-quantization activation norm is the test we designed for
+it; until that arm reports, the first-layer concentration is a measured fact
+without an assigned cause.
 
 \subsection{D4 orbit concentration against both nulls}
 \label{sec:orbitsemp}
@@ -513,9 +560,11 @@ decays toward $R=1.00$ with depth, reaching \enrichVggCifarDeepest{} in the
 deepest convolutional layer of the naive CIFAR-10 network. This is a statement
 about where in a network the geometry concentrates, not a claim that ternary
 training restructures every layer: the output end of the stack shows little or no
-concentration beyond relabelling. Stabilization moves the mean convolutional
-enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$, which is the
-same dissociation Section~\ref{sec:stabilisation} reports for occupancy.
+concentration beyond relabelling. The stabilized arm, which quantizes a subset of
+these layers rather than a different one, moves the mean convolutional
+enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$, a change we do
+not interpret: the arms quantize different layer sets, so the comparison inherits
+the same scope confound Section~\ref{sec:stabilisation} identifies.
 
 The archetype cards are the mechanistic content of the collapse. A small set of
 edge, stripe and centre-blob detectors carries a large share of the mass, and
@@ -702,30 +751,41 @@ only lists the fastest path is not a measurement.
 \section{Falsification audit}
 \label{sec:falsification}
 
-A collapse measurement can go wrong in several ways, and we pre-registered
-controls for each. Table~\ref{tab:falsify} lists them with the prediction each
-makes and what came back.
+The claims of this paper were registered before the multi-seed analysis was run,
+each with the direction it predicted and a paired test that could refute it.
+Table~\ref{tab:falsify} lists them with the verdicts the receipts returned, and
+\falsificationSummary. A claim that fails is reported as failed, and one of them
+did.
 
 \begin{table}[t]
 \centering\small
-\caption{Falsification controls. Each row names a control, the result it would
-have produced if the collapse story were an artifact, and the verdict the
-receipts support.}
+\caption{Pre-registered claims, the direction each predicted for its test
+statistic, and the verdict of the paired test. Generated from the scoreboard
+receipt; the statement text is the one registered before the runs completed.}
 \label{tab:falsify}
 \IfFileExists{generated/tables/falsification.tex}{\input{generated/tables/falsification.tex}}{\textit{receipt pending}}
 \end{table}
 
-The controls that matter most are these. \emph{Shuffled-weight control}: take a
-trained ternary layer, permute its slices, and recompute occupancy. If occupancy
-is a property of the weight \emph{distribution} rather than of learning, the
-permuted layer reproduces it. \emph{Sparsity-only control}: the matched-sparsity
-null already is this control, and the bootstrap $p$ is the test.
-\emph{Seed control}: a single significant layer could be noise, so every headline
-claim is carried by \nSeedsAll{} seeds with a run-to-run interval.
-\emph{Quantizer control}: recomputing telemetry from a reloaded checkpoint with
-the deterministic standard quantizer must reproduce the naive runs exactly and
-the stabilized runs to within the dead-zone effect, which is what
-Section~\ref{sec:repro} reports. \falsificationSummary
+\paragraph{The claim that did not survive.}
+The natural reading of the stabilization result, that the recipe protects
+combinatorial diversity, is refuted by its own matched-layer control. On the
+layers both arms quantize, the gap is $\matchGapMin$ to $\matchGapMax$, and the
+apparent protection comes from the recipe leaving the one collapsing layer in
+FP32 (Section~\ref{sec:stabilisation}). We report this in place of the
+dissociation between dense and convolutional families that an earlier draft
+carried, because the matched-layer test says the dissociation was an artifact of
+quantization scope.
+
+\paragraph{Controls that hold.}
+The sparsity-only control is built into the null model rather than added
+afterwards: the matched-sparsity i.i.d.\ null draws each slice at the layer's own
+zero, positive and negative frequencies, so a layer that is merely sparse cannot
+show excess collapse. The seed control is the across-seed interval, which is
+reported wherever a claim rests on magnitude. The quantizer control is the
+deterministic standard quantizer applied to reloaded checkpoints, described in
+Section~\ref{sec:repro}. The pre-quantization activation-norm arm is the one
+control still pending, and it is the test that would identify the cause of the
+first-layer concentration; we make no causal claim in advance of it.
 
 \section{Related work}
 \label{sec:related}
@@ -762,10 +822,16 @@ stack \cite{vgg} as controlled testbeds for the two weight-sharing regimes.
   native $3\times3$ filter, so we chunk the weight matrix into consecutive
   nines. The dense collapse metric is comparable across runs but is not a
   natural filter statistic; the convolutional result is the cleaner one.
-  \item \textbf{Aggregation.} Per-run values are layer means with each layer
-  weighted equally, matching the committed telemetry convention. A
-  slice-weighted aggregate would move the numbers toward the larger layers, and
-  the receipts carry both so either convention is checkable.
+  \item \textbf{Aggregation.} Per-run values in Table~\ref{tab:collapse} are
+  layer means with each layer weighted equally, matching the committed telemetry
+  convention. A slice-weighted aggregate would move the numbers toward the larger
+  layers, and the receipts carry both so either convention is checkable.
+  \item \textbf{The stabilized arm is not a controlled contrast for collapse.}
+  It changes quantization scope (first and last layers left in FP32) and the
+  recipe (learning rate, weight decay, dropout, pre-quantization normalization)
+  at the same time, so any naive-versus-stabilized difference confounds the two.
+  The matched-layer comparison in Section~\ref{sec:stabilisation} is the only
+  version of that contrast we are willing to interpret.
   \item \textbf{Bootstrap resolution.} With 1000 replicates the smallest
   reportable $p$ is $\pFloor$; layers at that floor are reported as
   $\le\pFloor$ rather than with a spuriously exact value.
