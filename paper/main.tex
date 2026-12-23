@@ -115,8 +115,9 @@ This paper asks four questions:
 \begin{enumerate}[itemsep=1pt,topsep=2pt]
   \item Do trained 1.58-bit layers occupy significantly fewer $3^9$ patterns
   than a matched-sparsity i.i.d.\ null predicts, across seeds?
-  \item Does the answer depend on weight sharing, that is, on a dense
-  \code{BitLinear} network versus a spatially shared \code{BitConv2d} one?
+  \item Is the collapse spread across a network, or confined to particular
+  layers, and does \emph{which layers are quantized} matter more than the
+  training recipe layered on top of them?
   \item Does the pattern set concentrate onto a few D4 orbits, and does it
   differ from a null that keeps each filter's value composition but permutes
   its spatial layout?
@@ -322,12 +323,17 @@ decision so the headline comparison is controlled:
   \item the optimizer and a cosine schedule;
   \item augmentation, label smoothing and the FP32 reference peak;
   \item naive b1.58 quantized weights;
-  \item stabilized b1.58 with the hysteresis dead-zone and pre-norm.
+  \item stabilized b1.58: the first and last layers are left unquantized, a
+  hysteresis dead-zone and a pre-quantization normalization are added, and the
+  learning rate and weight decay change.
 \end{enumerate}
-Rungs 1 to 5 hold the recipe fixed while the optimization improves; rung 6 gives
-the FP32 accuracy ceiling against which rungs 7 and 8 are read. Because rungs 7
-and 8 differ from rung 6 only in the weight alphabet, any change in occupancy
-between them is attributable to the quantization.
+Rungs 1 to 5 hold the recipe fixed while the optimization improves, and rung 6
+gives the FP32 accuracy ceiling against which rungs 7 and 8 are read. Rung 7
+differs from rung 6 only in the weight alphabet, so any change in occupancy
+between them is attributable to quantization. Rung 8 does not have that property:
+it changes the alphabet, the recipe and the set of quantized layers at once, which
+is why Section~\ref{sec:stabilisation} treats it as a bundle and compares it to
+the naive arm only on the layers both arms quantize.
 
 \paragraph{Datasets.}
 CIFAR-10 \cite{cifar10} ($32\times32\times3$, 10 classes) and Fashion-MNIST
