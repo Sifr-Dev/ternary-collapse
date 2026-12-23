@@ -68,6 +68,7 @@ def _ternary_conv_kernel(
     shift = ((offs_i % 4) * 2)[None, :]
 
     acc = tl.zeros((BP, BO), dtype=tl.float32)
+    comp = tl.zeros((BP, BO), dtype=tl.float32)
     for i0 in range(0, IC, BI):
         ivec = i0 + offs_i
         imask = ivec < IC
@@ -87,7 +88,11 @@ def _ternary_conv_kernel(
                 other=0,
             )
             wv = _unpack_tile(wp, shift, imask[None, :]).to(tl.float32)
-            acc = tl.dot(xv, tl.trans(wv), acc, input_precision=PRECISION)
+            part = tl.dot(xv, tl.trans(wv), input_precision=PRECISION)
+            y = part - comp
+            t = acc + y
+            comp = (t - acc) - y
+            acc = t
 
     if PER_CHANNEL:
         g = tl.load(G + offs_o, mask=omask, other=1.0)
@@ -128,6 +133,7 @@ def _ternary_conv_grouped_kernel(
     offs_c = tl.arange(0, 16)
 
     acc = tl.zeros((BP, BOP), dtype=tl.float32)
+    comp = tl.zeros((BP, BOP), dtype=tl.float32)
     for i in range(0, IC):
         oidx = tl.load(IDX + offs_o * IC + i, mask=omask, other=-1)
         ncode = tl.load(NCNT + i)
@@ -149,7 +155,11 @@ def _ternary_conv_grouped_kernel(
             cb = tl.load(CODES + base + uvec[:, None] * CSU + offs_c[None, :], mask=umask[:, None], other=0)
             v = tl.dot(taps, tl.trans(cb.to(tl.float32)), input_precision="ieee")
             sel = (uvec[:, None] == oidx[None, :]).to(tl.float32)
-            acc = tl.dot(v, sel, acc, input_precision="ieee")
+            part = tl.dot(v, sel, input_precision="ieee")
+            y = part - comp
+            t = acc + y
+            comp = (t - acc) - y
+            acc = t
 
     if PER_CHANNEL:
         g = tl.load(G + offs_o, mask=omask, other=1.0)
@@ -171,7 +181,8 @@ def _out_hw(n, ic, oc, h, w, x):
 
 def ternary_conv2d(x: torch.Tensor, packed_taps: torch.Tensor, gamma: torch.Tensor,
                    bias: torch.Tensor | None = None, precision: str = "ieee",
-                   bp: int = 64, bo: int = 64, bi: int = 32) -> torch.Tensor:
+                   bp: int = 64, bo: int = 64, bi: int = 32,
+                   warps: int = 4, stages: int = 2) -> torch.Tensor:
     """Dense packed ternary 3x3 conv (stride 1, padding 1)."""
     if x.dtype != torch.float32:
         x = x.to(torch.float32)
@@ -192,7 +203,7 @@ def ternary_conv2d(x: torch.Tensor, packed_taps: torch.Tensor, gamma: torch.Tens
         HAS_BIAS=bias is not None,
         PRECISION=precision,
         BP=bp, BO=bo, BI=bi,
-        num_warps=4, num_stages=2,
+        num_warps=warps, num_stages=stages,
     )
     return out
 

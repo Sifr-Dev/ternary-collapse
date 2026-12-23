@@ -44,12 +44,13 @@ def oracle_table(oracle):
     cases = oracle["cases"]
     by_kernel = {}
     for c in cases:
-        k = c["kernel"]
+        k = c["kernel"] if c.get("precision") in (None, "fp32_ieee", "int8xint8_int32", "fp32") else f"{c['kernel']} ({c['precision']})"
         e = by_kernel.setdefault(k, {"n": 0, "abs": 0, "order": 0, "exact": 0, "fail": 0, "unsup": 0,
                                      "worst_abs": 0.0, "worst_rel": 0.0})
         e["n"] += 1
-        e["worst_abs"] = max(e["worst_abs"], c.get("max_abs_diff") or 0.0)
-        e["worst_rel"] = max(e["worst_rel"], c.get("max_rel") or 0.0)
+        if c.get("status") != "UNSUPPORTED":
+            e["worst_abs"] = max(e["worst_abs"], c.get("max_abs_diff") or 0.0)
+            e["worst_rel"] = max(e["worst_rel"], c.get("max_rel") or 0.0)
         st = c.get("status")
         if st == "PASS_ABS_1E4":
             e["abs"] += 1
@@ -141,8 +142,7 @@ def crossover_table(cross):
     pts = cross["points"]
     layers = sorted(set(p["layer"] for p in pts))
     for layer in layers:
-        lines.append(f"**{layer}** (IC={pts[0]['ic'] if False else ''}"
-                     f"{next(p['ic'] for p in pts if p['layer'] == layer)}, "
+        lines.append(f"**{layer}** (IC={next(p['ic'] for p in pts if p['layer'] == layer)}, "
                      f"OC={next(p['oc'] for p in pts if p['layer'] == layer)})")
         lines.append("")
         batches = sorted(set(p["batch"] for p in pts if p["layer"] == layer))

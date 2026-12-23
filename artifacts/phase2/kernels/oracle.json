@@ -1,0 +1,2343 @@
+{
+ "generated_at": "2026-12-23T07:29:22+0200",
+ "host": "mobilis",
+ "platform": "Linux-7.3.6-zen1-1-zen-x86_64-with-glibc2.44",
+ "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+ "torch": "2.6.0+cu124",
+ "triton": "3.2.0",
+ "protocol": {
+  "abs_gate": 0.0001,
+  "rel_gate": 1e-05,
+  "order_factor": 1.5,
+  "reference": "float64 unpacked ternary matmul / conv2d; per-case FP32 cuBLAS/cuDNN error recorded as the reference-implementation baseline",
+  "tf32_disabled_for_reference": true,
+  "mismatches_allowed": 0
+ },
+ "weight_source": {
+  "synthetic": "gaussian weights through tcollapse.quant.ops.quantize_weight (marginal statistics match the committed seed-42 runs)",
+  "checkpoints_found": false,
+  "checkpoint_layers": [],
+  "note": "results/**/checkpoints is gitignored and empty on this host; the oracle re-runs on trained weights as soon as they exist"
+ },
+ "cases": [
+  {
+   "case_id": "pack/unpack/10x512",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 10,
+    "k": 512
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/10x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 2.416883249978241e-06,
+   "max_rel": 9.06038925867894e-08,
+   "ref_abs_max": 26.675269472148898,
+   "ref_fp32_vs_fp64_error": 4.423114773999259e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/10x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 3.387459340586929e-06,
+   "max_rel": 1.269887580376163e-07,
+   "ref_abs_max": 26.675269472148898,
+   "ref_fp32_vs_fp64_error": 4.423114773999259e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/10x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 2.416883249978241e-06,
+   "max_rel": 9.06038925867894e-08,
+   "ref_abs_max": 26.675269472148898,
+   "ref_fp32_vs_fp64_error": 4.423114773999259e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/10x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 2.416883249978241e-06,
+   "max_rel": 9.06038925867894e-08,
+   "ref_abs_max": 26.675269472148898,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/10x512/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 3.0853653925078106e-06,
+   "max_rel": 1.15663888446532e-07,
+   "ref_abs_max": 26.675269472148898,
+   "ref_fp32_vs_fp64_error": 4.423114773999259e-06,
+   "nonzero_frac": 0.6968750357627869,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/10x512/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/10x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 3.33865423840507e-06,
+   "max_rel": 6.996620471402639e-08,
+   "ref_abs_max": 47.71809835978937,
+   "ref_fp32_vs_fp64_error": 8.30241632598927e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/10x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 6.95637273651073e-06,
+   "max_rel": 1.4578059427390466e-07,
+   "ref_abs_max": 47.71809835978937,
+   "ref_fp32_vs_fp64_error": 8.30241632598927e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/10x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 3.33865423840507e-06,
+   "max_rel": 6.996620471402639e-08,
+   "ref_abs_max": 47.71809835978937,
+   "ref_fp32_vs_fp64_error": 8.30241632598927e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/10x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 3.33865423840507e-06,
+   "max_rel": 6.996620471402639e-08,
+   "ref_abs_max": 47.71809835978937,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/10x512/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 4.508217120502422e-06,
+   "max_rel": 9.447604316733132e-08,
+   "ref_abs_max": 47.71809835978937,
+   "ref_fp32_vs_fp64_error": 8.30241632598927e-06,
+   "nonzero_frac": 0.6968750357627869,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/10x512/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/10x512/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 7.884709384953226e-06,
+   "max_rel": 1.5525909289989806e-07,
+   "ref_abs_max": 50.78420360240558,
+   "ref_fp32_vs_fp64_error": 7.4073282831932374e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/10x512/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 0.020392894472180956,
+   "max_rel": 0.0004015597966611604,
+   "ref_abs_max": 50.78420360240558,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/10x512/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 5.172055573154921e-06,
+   "max_rel": 1.0184378618295251e-07,
+   "ref_abs_max": 50.78420360240558,
+   "ref_fp32_vs_fp64_error": 7.4073282831932374e-06,
+   "nonzero_frac": 0.6968750357627869,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/10x512/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 10,
+    "k": 512,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "pack/unpack/512x512",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 512,
+    "k": 512
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/512x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 3.467483271180072e-06,
+   "max_rel": 5.0267473943847666e-08,
+   "ref_abs_max": 68.9806548674695,
+   "ref_fp32_vs_fp64_error": 6.088880667221019e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/512x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 9.471709311981158e-06,
+   "max_rel": 1.373096461635349e-07,
+   "ref_abs_max": 68.9806548674695,
+   "ref_fp32_vs_fp64_error": 6.088880667221019e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/512x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 3.467483271180072e-06,
+   "max_rel": 5.0267473943847666e-08,
+   "ref_abs_max": 68.9806548674695,
+   "ref_fp32_vs_fp64_error": 6.088880667221019e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x512/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 3.467483271180072e-06,
+   "max_rel": 5.0267473943847666e-08,
+   "ref_abs_max": 68.9806548674695,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x512/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "max_abs_diff": 4.727207794985588e-06,
+   "max_rel": 6.852947111139831e-08,
+   "ref_abs_max": 68.9806548674695,
+   "ref_fp32_vs_fp64_error": 6.088880667221019e-06,
+   "nonzero_frac": 0.6908836364746094,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x512/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/512x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 4.7546025001565795e-06,
+   "max_rel": 8.943542869091698e-08,
+   "ref_abs_max": 53.16240520955265,
+   "ref_fp32_vs_fp64_error": 8.973389817867883e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/512x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 1.0122941757728654e-05,
+   "max_rel": 1.9041542078140742e-07,
+   "ref_abs_max": 53.16240520955265,
+   "ref_fp32_vs_fp64_error": 8.973389817867883e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/512x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 4.7546025001565795e-06,
+   "max_rel": 8.943542869091698e-08,
+   "ref_abs_max": 53.16240520955265,
+   "ref_fp32_vs_fp64_error": 8.973389817867883e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 4.7546025001565795e-06,
+   "max_rel": 8.943542869091698e-08,
+   "ref_abs_max": 53.16240520955265,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x512/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "max_abs_diff": 7.309472731975575e-06,
+   "max_rel": 1.3749326621253302e-07,
+   "ref_abs_max": 53.16240520955265,
+   "ref_fp32_vs_fp64_error": 8.973389817867883e-06,
+   "nonzero_frac": 0.6908836364746094,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x512/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/512x512/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 1.1073861948318608e-05,
+   "max_rel": 1.6459455727942689e-07,
+   "ref_abs_max": 67.27963628541416,
+   "ref_fp32_vs_fp64_error": 1.9171128812445204e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x512/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 0.027828711852691868,
+   "max_rel": 0.00041362756086606514,
+   "ref_abs_max": 67.27963628541416,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x512/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 64
+   },
+   "max_abs_diff": 7.657663466886788e-06,
+   "max_rel": 1.1381844328648557e-07,
+   "ref_abs_max": 67.27963628541416,
+   "ref_fp32_vs_fp64_error": 1.9171128812445204e-05,
+   "nonzero_frac": 0.6908836364746094,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x512/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "pack/unpack/512x1024",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 512,
+    "k": 1024
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/512x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.404273765525659e-06,
+   "max_rel": 8.448925037003818e-08,
+   "ref_abs_max": 75.79986492336971,
+   "ref_fp32_vs_fp64_error": 8.795781351267351e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/512x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 1.1860809742358924e-05,
+   "max_rel": 1.5647534140528713e-07,
+   "ref_abs_max": 75.79986492336971,
+   "ref_fp32_vs_fp64_error": 8.795781351267351e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/512x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.404273765525659e-06,
+   "max_rel": 8.448925037003818e-08,
+   "ref_abs_max": 75.79986492336971,
+   "ref_fp32_vs_fp64_error": 8.795781351267351e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.404273765525659e-06,
+   "max_rel": 8.448925037003818e-08,
+   "ref_abs_max": 75.79986492336971,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x1024/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 7.90227539226862e-06,
+   "max_rel": 1.0425184002976086e-07,
+   "ref_abs_max": 75.79986492336971,
+   "ref_fp32_vs_fp64_error": 8.795781351267351e-06,
+   "nonzero_frac": 0.6904678344726562,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x1024/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/512x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 6.7419445883842855e-06,
+   "max_rel": 8.297151922923237e-08,
+   "ref_abs_max": 81.25613042901806,
+   "ref_fp32_vs_fp64_error": 1.6951541763177147e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/512x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 1.2620096654814006e-05,
+   "max_rel": 1.5531254796631489e-07,
+   "ref_abs_max": 81.25613042901806,
+   "ref_fp32_vs_fp64_error": 1.6951541763177147e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/512x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 6.7419445883842855e-06,
+   "max_rel": 8.297151922923237e-08,
+   "ref_abs_max": 81.25613042901806,
+   "ref_fp32_vs_fp64_error": 1.6951541763177147e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 6.7419445883842855e-06,
+   "max_rel": 8.297151922923237e-08,
+   "ref_abs_max": 81.25613042901806,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x1024/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 1.2244704123531847e-05,
+   "max_rel": 1.5069268077229332e-07,
+   "ref_abs_max": 81.25613042901806,
+   "ref_fp32_vs_fp64_error": 1.6951541763177147e-05,
+   "nonzero_frac": 0.6904678344726562,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x1024/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/512x1024/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 1.3357776708744495e-05,
+   "max_rel": 1.3634710232801144e-07,
+   "ref_abs_max": 97.96890788782275,
+   "ref_fp32_vs_fp64_error": 2.4662338908854053e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/512x1024/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 0.03565878582929827,
+   "max_rel": 0.00036398064036937734,
+   "ref_abs_max": 97.96890788782275,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/512x1024/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 1.4130544634838316e-05,
+   "max_rel": 1.4423499189169487e-07,
+   "ref_abs_max": 97.96890788782275,
+   "ref_fp32_vs_fp64_error": 2.4662338908854053e-05,
+   "nonzero_frac": 0.6904678344726562,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/512x1024/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 512,
+    "k": 1024,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "pack/unpack/1024x784",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 1024,
+    "k": 784
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/1024x784/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "max_abs_diff": 4.833945975946108e-06,
+   "max_rel": 7.747691434602513e-08,
+   "ref_abs_max": 62.39208178008845,
+   "ref_fp32_vs_fp64_error": 1.1082952310559335e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x784/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "max_abs_diff": 8.180394750922915e-06,
+   "max_rel": 1.3111270721429223e-07,
+   "ref_abs_max": 62.39208178008845,
+   "ref_fp32_vs_fp64_error": 1.1082952310559335e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x784/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "max_abs_diff": 4.833945975946108e-06,
+   "max_rel": 7.747691434602513e-08,
+   "ref_abs_max": 62.39208178008845,
+   "ref_fp32_vs_fp64_error": 1.1082952310559335e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x784/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "max_abs_diff": 4.833945975946108e-06,
+   "max_rel": 7.747691434602513e-08,
+   "ref_abs_max": 62.39208178008845,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x784/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "max_abs_diff": 8.853960906662905e-06,
+   "max_rel": 1.4190840654860984e-07,
+   "ref_abs_max": 62.39208178008845,
+   "ref_fp32_vs_fp64_error": 1.1082952310559335e-05,
+   "nonzero_frac": 0.6907336176658163,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x784/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x784/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "max_abs_diff": 7.856063930944401e-06,
+   "max_rel": 1.0669912273389367e-07,
+   "ref_abs_max": 73.62819608683503,
+   "ref_fp32_vs_fp64_error": 1.296096790071033e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x784/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "max_abs_diff": 1.3829927649311458e-05,
+   "max_rel": 1.8783466639602075e-07,
+   "ref_abs_max": 73.62819608683503,
+   "ref_fp32_vs_fp64_error": 1.296096790071033e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x784/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "max_abs_diff": 7.856063930944401e-06,
+   "max_rel": 1.0669912273389367e-07,
+   "ref_abs_max": 73.62819608683503,
+   "ref_fp32_vs_fp64_error": 1.296096790071033e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x784/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "max_abs_diff": 7.856063930944401e-06,
+   "max_rel": 1.0669912273389367e-07,
+   "ref_abs_max": 73.62819608683503,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x784/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "max_abs_diff": 1.0019148014350776e-05,
+   "max_rel": 1.3607759726361452e-07,
+   "ref_abs_max": 73.62819608683503,
+   "ref_fp32_vs_fp64_error": 1.296096790071033e-05,
+   "nonzero_frac": 0.6907336176658163,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x784/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x784/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 64
+   },
+   "max_abs_diff": 1.2273520475503119e-05,
+   "max_rel": 1.5063142242019215e-07,
+   "ref_abs_max": 81.48047916101902,
+   "ref_fp32_vs_fp64_error": 2.3629721980000795e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x784/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 64
+   },
+   "max_abs_diff": 0.03683809844551433,
+   "max_rel": 0.0004521094969595859,
+   "ref_abs_max": 81.48047916101902,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x784/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 64
+   },
+   "max_abs_diff": 1.2061415780806328e-05,
+   "max_rel": 1.4802828732721316e-07,
+   "ref_abs_max": 81.48047916101902,
+   "ref_fp32_vs_fp64_error": 2.3629721980000795e-05,
+   "nonzero_frac": 0.6907336176658163,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x784/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 784,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "pack/unpack/1024x1024",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 1024,
+    "k": 1024
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/1024x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.107369614483105e-06,
+   "max_rel": 8.642688164800713e-08,
+   "ref_abs_max": 70.66516225075362,
+   "ref_fp32_vs_fp64_error": 1.5555456631233255e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 9.36683935126581e-06,
+   "max_rel": 1.325524353574369e-07,
+   "ref_abs_max": 70.66516225075362,
+   "ref_fp32_vs_fp64_error": 1.5555456631233255e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.107369614483105e-06,
+   "max_rel": 8.642688164800713e-08,
+   "ref_abs_max": 70.66516225075362,
+   "ref_fp32_vs_fp64_error": 1.5555456631233255e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x1024/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 6.107369614483105e-06,
+   "max_rel": 8.642688164800713e-08,
+   "ref_abs_max": 70.66516225075362,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x1024/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "max_abs_diff": 8.465384784273056e-06,
+   "max_rel": 1.1979573122939762e-07,
+   "ref_abs_max": 70.66516225075362,
+   "ref_fp32_vs_fp64_error": 1.5555456631233255e-05,
+   "nonzero_frac": 0.6904592514038086,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x1024/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 8.488085256885824e-06,
+   "max_rel": 8.636852713329028e-08,
+   "ref_abs_max": 98.27752699529523,
+   "ref_fp32_vs_fp64_error": 1.777506885503044e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 1.4697197471491563e-05,
+   "max_rel": 1.4954789686756312e-07,
+   "ref_abs_max": 98.27752699529523,
+   "ref_fp32_vs_fp64_error": 1.777506885503044e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 8.488085256885824e-06,
+   "max_rel": 8.636852713329028e-08,
+   "ref_abs_max": 98.27752699529523,
+   "ref_fp32_vs_fp64_error": 1.777506885503044e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x1024/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 8.488085256885824e-06,
+   "max_rel": 8.636852713329028e-08,
+   "ref_abs_max": 98.27752699529523,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x1024/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "max_abs_diff": 1.2915345962483116e-05,
+   "max_rel": 1.314170834101412e-07,
+   "ref_abs_max": 98.27752699529523,
+   "ref_fp32_vs_fp64_error": 1.777506885503044e-05,
+   "nonzero_frac": 0.6904592514038086,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x1024/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x1024/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 1.4205150442592185e-05,
+   "max_rel": 1.5932184936208306e-07,
+   "ref_abs_max": 89.1600900910259,
+   "ref_fp32_vs_fp64_error": 2.4146184513185176e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x1024/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 0.04051459053762585,
+   "max_rel": 0.00045440275459864867,
+   "ref_abs_max": 89.1600900910259,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x1024/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 64
+   },
+   "max_abs_diff": 1.539199723765705e-05,
+   "max_rel": 1.7263326250503956e-07,
+   "ref_abs_max": 89.1600900910259,
+   "ref_fp32_vs_fp64_error": 2.4146184513185176e-05,
+   "nonzero_frac": 0.6904592514038086,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x1024/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 1024,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "pack/unpack/1024x3072",
+   "kernel": "pack.unpack_trits",
+   "kind": "pack",
+   "shape": {
+    "n": 1024,
+    "k": 3072
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "status": "EXACT",
+   "tolerance_used": "bitwise"
+  },
+  {
+   "case_id": "mm_dense/1024x3072/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "max_abs_diff": 9.764187410610248e-06,
+   "max_rel": 8.92521735479523e-08,
+   "ref_abs_max": 109.39999579241918,
+   "ref_fp32_vs_fp64_error": 3.297702458837648e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x3072/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "max_abs_diff": 1.4947315058577715e-05,
+   "max_rel": 1.3662994180492905e-07,
+   "ref_abs_max": 109.39999579241918,
+   "ref_fp32_vs_fp64_error": 3.297702458837648e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x3072/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "max_abs_diff": 9.764187410610248e-06,
+   "max_rel": 8.92521735479523e-08,
+   "ref_abs_max": 109.39999579241918,
+   "ref_fp32_vs_fp64_error": 3.297702458837648e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x3072/B1",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "max_abs_diff": 9.764187410610248e-06,
+   "max_rel": 8.92521735479523e-08,
+   "ref_abs_max": 109.39999579241918,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x3072/B1",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "max_abs_diff": 2.3349648515136323e-05,
+   "max_rel": 2.1343372406925017e-07,
+   "ref_abs_max": 109.39999579241918,
+   "ref_fp32_vs_fp64_error": 3.297702458837648e-05,
+   "nonzero_frac": 0.6899900436401367,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x3072/B1",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 1
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x3072/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "max_abs_diff": 1.3959378776462472e-05,
+   "max_rel": 8.854914057300784e-08,
+   "ref_abs_max": 157.64555913394904,
+   "ref_fp32_vs_fp64_error": 3.247464339040107e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_dot/1024x3072/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "dot",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "max_abs_diff": 2.1904727894650478e-05,
+   "max_rel": 1.3894922264215743e-07,
+   "ref_abs_max": 157.64555913394904,
+   "ref_fp32_vs_fp64_error": 3.247464339040107e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_mv/1024x3072/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "mv",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "max_abs_diff": 1.3959378776462472e-05,
+   "max_rel": 8.854914057300784e-08,
+   "ref_abs_max": 157.64555913394904,
+   "ref_fp32_vs_fp64_error": 3.247464339040107e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x3072/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "max_abs_diff": 1.3959378776462472e-05,
+   "max_rel": 8.854914057300784e-08,
+   "ref_abs_max": 157.64555913394904,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x3072/B16",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "max_abs_diff": 2.73634434648784e-05,
+   "max_rel": 1.7357573289855947e-07,
+   "ref_abs_max": 157.64555913394904,
+   "ref_fp32_vs_fp64_error": 3.247464339040107e-05,
+   "nonzero_frac": 0.6899900436401367,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x3072/B16",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 16
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense/1024x3072/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "path": "auto",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 64
+   },
+   "max_abs_diff": 2.132107846541942e-05,
+   "max_rel": 1.3143792955677423e-07,
+   "ref_abs_max": 162.21404686848663,
+   "ref_fp32_vs_fp64_error": 8.449698255219573e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_dense_tf32/1024x3072/B64",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "tf32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 64
+   },
+   "max_abs_diff": 0.07737490040409511,
+   "max_rel": 0.00047699260266175354,
+   "ref_abs_max": 162.21404686848663,
+   "tolerance_used": "none",
+   "status": "UNSUPPORTED",
+   "excluded_from_timing": true,
+   "note": "tf32 decode variant misses the 1e-4 gate, excluded from timing per protocol"
+  },
+  {
+   "case_id": "mm_skipzero/1024x3072/B64",
+   "kernel": "ternary_mm_skipzero",
+   "kind": "matmul",
+   "precision": "fp32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 64
+   },
+   "max_abs_diff": 3.694195423520341e-05,
+   "max_rel": 2.277358524021888e-07,
+   "ref_abs_max": 162.21404686848663,
+   "ref_fp32_vs_fp64_error": 8.449698255219573e-05,
+   "nonzero_frac": 0.6899900436401367,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "mm_int8/1024x3072/B64",
+   "kernel": "ternary_mm_int8",
+   "kind": "matmul",
+   "precision": "int8xint8_int32",
+   "shape": {
+    "n": 1024,
+    "k": 3072,
+    "batch": 64
+   },
+   "pointwise_exact": true,
+   "max_abs_diff": 0.0,
+   "tolerance_used": "exact_integer_parity",
+   "status": "EXACT",
+   "note": "int64 reference product times activation scale times absmean scale"
+  },
+  {
+   "case_id": "mm_dense_bias_perchannel/512x512/B16",
+   "kernel": "ternary_mm",
+   "kind": "matmul",
+   "precision": "fp32_ieee",
+   "shape": {
+    "n": 512,
+    "k": 512,
+    "batch": 16
+   },
+   "scale_mode": "per_channel_absmean",
+   "bias": true,
+   "max_abs_diff": 5.921720003243536e-06,
+   "max_rel": 1.0971576672080627e-07,
+   "ref_abs_max": 53.97328187399481,
+   "ref_fp32_vs_fp64_error": 9.57571802473467e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.0/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 3,
+    "oc": 64,
+    "h": 32,
+    "w": 32,
+    "batch": 2
+   },
+   "max_abs_diff": 1.3830800220659967e-06,
+   "max_rel": 8.325485457604706e-08,
+   "ref_abs_max": 16.61260510403819,
+   "ref_fp32_vs_fp64_error": 3.002258734952079e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.3/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 64,
+    "oc": 128,
+    "h": 16,
+    "w": 16,
+    "batch": 2
+   },
+   "max_abs_diff": 7.073790865064211e-06,
+   "max_rel": 9.759713090454998e-08,
+   "ref_abs_max": 72.47949606205515,
+   "ref_fp32_vs_fp64_error": 1.7988951206859838e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.6/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 128,
+    "oc": 256,
+    "h": 8,
+    "w": 8,
+    "batch": 2
+   },
+   "max_abs_diff": 1.0169189948783242e-05,
+   "max_rel": 1.0878208362085392e-07,
+   "ref_abs_max": 93.48221334155224,
+   "ref_fp32_vs_fp64_error": 3.3994492042666025e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.8/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 256,
+    "oc": 256,
+    "h": 8,
+    "w": 8,
+    "batch": 2
+   },
+   "max_abs_diff": 1.3686295403658733e-05,
+   "max_rel": 1.0562314359887745e-07,
+   "ref_abs_max": 129.5766717153852,
+   "ref_fp32_vs_fp64_error": 6.8151568608954e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.11/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 256,
+    "oc": 512,
+    "h": 4,
+    "w": 4,
+    "batch": 2
+   },
+   "max_abs_diff": 1.2050228278326358e-05,
+   "max_rel": 9.937306560944723e-08,
+   "ref_abs_max": 121.26251921909878,
+   "ref_fp32_vs_fp64_error": 6.014971526013824e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.13/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 4,
+    "w": 4,
+    "batch": 2
+   },
+   "max_abs_diff": 2.004789024567799e-05,
+   "max_rel": 1.1060630629468243e-07,
+   "ref_abs_max": 181.2544954920154,
+   "ref_fp32_vs_fp64_error": 0.00011362459957098281,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.16/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 2,
+    "w": 2,
+    "batch": 2
+   },
+   "max_abs_diff": 1.2329173387115588e-05,
+   "max_rel": 1.0584122617640255e-07,
+   "ref_abs_max": 116.48743908698589,
+   "ref_fp32_vs_fp64_error": 0.00010759363404133637,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/cifar10/features.18/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 2,
+    "w": 2,
+    "batch": 2
+   },
+   "max_abs_diff": 1.2613988872089976e-05,
+   "max_rel": 1.124755736834575e-07,
+   "ref_abs_max": 112.14869557002487,
+   "ref_fp32_vs_fp64_error": 0.00012692182693285758,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.0/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 1,
+    "oc": 64,
+    "h": 28,
+    "w": 28,
+    "batch": 2
+   },
+   "max_abs_diff": 6.734975457334258e-07,
+   "max_rel": 7.321160839349039e-08,
+   "ref_abs_max": 9.199327272166716,
+   "ref_fp32_vs_fp64_error": 1.248344281279401e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.3/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 64,
+    "oc": 128,
+    "h": 14,
+    "w": 14,
+    "batch": 2
+   },
+   "max_abs_diff": 7.806089257655913e-06,
+   "max_rel": 1.1390560022004706e-07,
+   "ref_abs_max": 68.53121569594313,
+   "ref_fp32_vs_fp64_error": 2.0169307136885806e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.6/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 128,
+    "oc": 256,
+    "h": 7,
+    "w": 7,
+    "batch": 2
+   },
+   "max_abs_diff": 9.974935153422848e-06,
+   "max_rel": 1.0708304031975146e-07,
+   "ref_abs_max": 93.15140029305809,
+   "ref_fp32_vs_fp64_error": 3.183081715540936e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.8/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 256,
+    "oc": 256,
+    "h": 7,
+    "w": 7,
+    "batch": 2
+   },
+   "max_abs_diff": 1.4628357405399584e-05,
+   "max_rel": 1.124391951889674e-07,
+   "ref_abs_max": 130.1001610765258,
+   "ref_fp32_vs_fp64_error": 6.804721579811712e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.11/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 256,
+    "oc": 512,
+    "h": 3,
+    "w": 3,
+    "batch": 2
+   },
+   "max_abs_diff": 1.1579790324844907e-05,
+   "max_rel": 1.2464556793816766e-07,
+   "ref_abs_max": 92.90174144490432,
+   "ref_fp32_vs_fp64_error": 5.4006885375379454e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.13/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 3,
+    "w": 3,
+    "batch": 2
+   },
+   "max_abs_diff": 1.458476367588446e-05,
+   "max_rel": 9.64525458744491e-08,
+   "ref_abs_max": 151.2118062168026,
+   "ref_fp32_vs_fp64_error": 0.00015912149126862118,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.16/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 1,
+    "w": 1,
+    "batch": 2
+   },
+   "max_abs_diff": 5.987126520778929e-06,
+   "max_rel": 1.1900998675432971e-07,
+   "ref_abs_max": 50.30776562590543,
+   "ref_fp32_vs_fp64_error": 3.3081631524822797e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_dense/fmnist/features.18/B2",
+   "kernel": "ternary_conv2d",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 512,
+    "oc": 512,
+    "h": 1,
+    "w": 1,
+    "batch": 2
+   },
+   "max_abs_diff": 5.852168943221159e-06,
+   "max_rel": 1.1890677921202364e-07,
+   "ref_abs_max": 49.21644486548668,
+   "ref_fp32_vs_fp64_error": 3.6345778717361554e-05,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/fmnist/features.0/unone/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 1,
+    "oc": 64,
+    "h": 28,
+    "w": 28,
+    "batch": 1
+   },
+   "u_frac": 1.0,
+   "u_max": 64,
+   "collapse_ratio": 1.0017184494264149,
+   "max_abs_diff": 1.3568489318771526e-06,
+   "max_rel": 1.3925812140083826e-07,
+   "ref_abs_max": 9.743409707299017,
+   "ref_fp32_vs_fp64_error": 9.442675263926503e-07,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/fmnist/features.0/u0.25/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 1,
+    "oc": 64,
+    "h": 28,
+    "w": 28,
+    "batch": 1
+   },
+   "u_frac": 0.25,
+   "u_max": 16,
+   "collapse_ratio": 0.2505994481227469,
+   "max_abs_diff": 8.908047668398922e-07,
+   "max_rel": 1.0855811042083915e-07,
+   "ref_abs_max": 8.205787327971864,
+   "ref_fp32_vs_fp64_error": 6.25595744985219e-07,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/fmnist/features.0/u0.0625/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 1,
+    "oc": 64,
+    "h": 28,
+    "w": 28,
+    "batch": 1
+   },
+   "u_frac": 0.0625,
+   "u_max": 4,
+   "collapse_ratio": 0.06280027270975927,
+   "max_abs_diff": 7.055609412276453e-07,
+   "max_rel": 8.291055634759062e-08,
+   "ref_abs_max": 8.509904797522793,
+   "ref_fp32_vs_fp64_error": 5.523035619958705e-07,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/cifar10/features.0/unone/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 3,
+    "oc": 64,
+    "h": 32,
+    "w": 32,
+    "batch": 1
+   },
+   "u_frac": 1.0,
+   "u_max": 64,
+   "collapse_ratio": 1.0017700154745008,
+   "max_abs_diff": 1.8739210716489652e-06,
+   "max_rel": 1.225544759606382e-07,
+   "ref_abs_max": 15.29051515222363,
+   "ref_fp32_vs_fp64_error": 2.202684930452392e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/cifar10/features.0/u0.25/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 3,
+    "oc": 64,
+    "h": 32,
+    "w": 32,
+    "batch": 1
+   },
+   "u_frac": 0.25,
+   "u_max": 16,
+   "collapse_ratio": 0.25048837580816674,
+   "max_abs_diff": 1.5172579352906723e-06,
+   "max_rel": 1.0419279481975495e-07,
+   "ref_abs_max": 14.562023582488646,
+   "ref_fp32_vs_fp64_error": 2.470876573568148e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  },
+  {
+   "case_id": "conv_grouped/cifar10/features.0/u0.0625/B1",
+   "kernel": "ternary_conv2d_grouped",
+   "kind": "conv2d",
+   "precision": "fp32_ieee",
+   "shape": {
+    "ic": 3,
+    "oc": 64,
+    "h": 32,
+    "w": 32,
+    "batch": 1
+   },
+   "u_frac": 0.0625,
+   "u_max": 4,
+   "collapse_ratio": 0.06262486943180685,
+   "max_abs_diff": 1.141458700004705e-06,
+   "max_rel": 8.88499580307033e-08,
+   "ref_abs_max": 12.847037019536447,
+   "ref_fp32_vs_fp64_error": 1.8171131639377336e-06,
+   "gate_abs_1e-4": true,
+   "tolerance_used": "absolute",
+   "status": "PASS_ABS_1E4"
+  }
+ ],
+ "summary": {
+  "n_cases": 125,
+  "n_exact": 24,
+  "n_pass_abs_1e4": 83,
+  "n_pass_order": 0,
+  "n_unsupported": 18,
+  "n_fail": 0,
+  "failures": [],
+  "gate_pass": true
+ },
+ "wall_seconds": 2.37
+}

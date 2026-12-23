@@ -98,9 +98,17 @@ def classify(kernel_err: float, ref_err: float, ref_abs_max: float) -> tuple[str
     return "FAIL", "none"
 
 
+def _scaled(q: torch.Tensor, gamma: torch.Tensor, dtype=torch.float64) -> torch.Tensor:
+    """gamma * q, reshaping a per-channel scale to a column vector."""
+    g = gamma.to(dtype)
+    qq = q.to(dtype)
+    return qq * g.reshape(-1, 1) if g.numel() > 1 else qq * g
+
+
 def oracle_matmul(device, sizes, batches, results):
     for (n, k) in sizes:
         q, gamma = synthetic_ternary_matrix(n, k, seed=7)
+        q, gamma = q.to(device), gamma.to(device)
         pw = pack_matrix(q, gamma)
         # pack/unpack roundtrip
         rt = unpack_trits(pw.packed, k)
@@ -115,21 +123,24 @@ def oracle_matmul(device, sizes, batches, results):
         sw = SparseTernary(q, gamma)
         for b in batches:
             x = torch.randn(b, k, device=device)
-            ref64 = x.double() @ (q.double() * gamma.double()).T
-            ref32 = x @ (q.float() * gamma).T
+            ref64 = x.double() @ _scaled(q, gamma).T
+            ref32 = x @ _scaled(q, gamma, torch.float32).T
             ref_abs_max = float(ref64.abs().max().item())
             ref_err = _maxabs(ref32, ref64)
 
-            out = ternary_mm(x, pw)
-            err = _maxabs(out, ref64)
-            status, tol = classify(err, ref_err, ref_abs_max)
-            results.append({
-                "case_id": f"mm_dense/{n}x{k}/B{b}", "kernel": "ternary_mm", "kind": "matmul",
-                "precision": "fp32_ieee", "shape": {"n": n, "k": k, "batch": b},
-                "max_abs_diff": err, "max_rel": err / max(ref_abs_max, 1e-30),
-                "ref_abs_max": ref_abs_max, "ref_fp32_vs_fp64_error": ref_err,
-                "gate_abs_1e-4": err < ABS_GATE, "tolerance_used": tol, "status": status,
-            })
+            paths = ["auto"] + (["dot", "mv"] if b <= 16 else [])
+            for path in paths:
+                out = ternary_mm(x, pw, path=path)
+                err = _maxabs(out, ref64)
+                status, tol = classify(err, ref_err, ref_abs_max)
+                results.append({
+                    "case_id": f"mm_dense{'' if path == 'auto' else '_' + path}/{n}x{k}/B{b}",
+                    "kernel": "ternary_mm", "kind": "matmul", "path": path,
+                    "precision": "fp32_ieee", "shape": {"n": n, "k": k, "batch": b},
+                    "max_abs_diff": err, "max_rel": err / max(ref_abs_max, 1e-30),
+                    "ref_abs_max": ref_abs_max, "ref_fp32_vs_fp64_error": ref_err,
+                    "gate_abs_1e-4": err < ABS_GATE, "tolerance_used": tol, "status": status,
+                })
 
             out_tf32 = ternary_mm(x, pw, precision="tf32")
             err_t = _maxabs(out_tf32, ref64)
@@ -157,7 +168,8 @@ def oracle_matmul(device, sizes, batches, results):
             xq, sx = quantize_absmax_int8(x)
             ref_int = (xq.cpu().to(torch.int64) @ q.cpu().to(torch.int64).T)
             out_i = ternary_mm_int8(xq, sx, pw)
-            expect = ref_int.to(torch.float32).to(device) * sx.reshape(-1, 1) * gamma.reshape(-1)[None, :]
+            gvec = gamma.reshape(-1).to(device) if gamma.numel() > 1 else gamma.reshape(1).to(device).expand(n)
+            expect = ref_int.to(torch.float32).to(device) * sx.reshape(-1, 1) * gvec[None, :]
             exact = bool(torch.equal(out_i, expect))
             results.append({
                 "case_id": f"mm_int8/{n}x{k}/B{b}", "kernel": "ternary_mm_int8", "kind": "matmul",
@@ -173,11 +185,12 @@ def oracle_matmul(device, sizes, batches, results):
 def oracle_matmul_bias(device, results):
     n, k, b = 512, 512, 16
     q, gamma = synthetic_ternary_matrix(n, k, seed=11, scale_mode="per_channel_absmean")
+    q, gamma = q.to(device), gamma.to(device)
     pw = pack_matrix(q, gamma)
     bias = torch.randn(n, device=device)
     x = torch.randn(b, k, device=device)
-    ref64 = x.double() @ (q.double() * gamma.double().reshape(-1, 1)).T + bias.double()
-    ref32 = x @ (q.float() * gamma.reshape(-1, 1)).T + bias
+    ref64 = x.double() @ _scaled(q, gamma).T + bias.double()
+    ref32 = x @ _scaled(q, gamma, torch.float32).T + bias
     ref_abs_max = float(ref64.abs().max().item())
     ref_err = _maxabs(ref32, ref64)
     out = ternary_mm(x, pw, bias=bias)
@@ -197,6 +210,7 @@ def oracle_conv(device, specs, results, batch=2, sweep_batches=(1,)):
     for spec in specs:
         ic, oc, h, w = spec["ic"], spec["oc"], spec["h"], spec["w"]
         q, gamma = synthetic_conv_weight(ic, oc, seed=5)
+        q, gamma = q.to(device), gamma.to(device)
         packed = pack_conv_taps(q)
         x = torch.randn(batch, ic, h, w, device=device)
         ref64 = F.conv2d(x.double(), q.double() * gamma.double(), None, 1, 1)
@@ -224,6 +238,7 @@ def oracle_conv(device, specs, results, batch=2, sweep_batches=(1,)):
         ic, oc, h, w = spec["ic"], spec["oc"], spec["h"], spec["w"]
         for u_frac in (None, 0.25, 0.0625):
             q, gamma = synthetic_conv_weight(ic, oc, seed=5, u_frac=u_frac)
+            q, gamma = q.to(device), gamma.to(device)
             codes = dedup_conv_codes(q)
             x = torch.randn(sweep_batches[0], ic, h, w, device=device)
             ref64 = F.conv2d(x.double(), q.double() * gamma.double(), None, 1, 1)
@@ -257,8 +272,8 @@ def oracle_real(device, results):
             n, k = q.shape
             pw = pack_matrix(q, gamma)
             x = torch.randn(16, k, device=device)
-            ref64 = x.double() @ (q.double() * gamma.double().reshape(-1, 1) if gamma.numel() > 1 else q.double() * gamma.double()).T
-            ref32 = x @ (q.float() * gamma.reshape(-1, 1) if gamma.numel() > 1 else q.float() * gamma).T
+            ref64 = x.double() @ _scaled(q, gamma).T
+            ref32 = x @ _scaled(q, gamma, torch.float32).T
             ref_abs_max = float(ref64.abs().max().item())
             ref_err = _maxabs(ref32, ref64)
             out = ternary_mm(x, pw)
@@ -316,7 +331,7 @@ def main() -> int:
     sizes = sorted(set(sizes))
     print(f"[oracle] {len(sizes)} distinct linear shapes: {sizes}")
 
-    oracle_matmul(device, sizes, [b for b in batches if b <= 16], results)
+    oracle_matmul(device, sizes, batches, results)
     oracle_matmul_bias(device, results)
 
     conv_specs = []

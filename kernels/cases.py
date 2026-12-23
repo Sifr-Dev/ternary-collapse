@@ -179,21 +179,22 @@ def collapse_ratio_of(q_conv: torch.Tensor) -> dict:
     """Unique-code stats of a conv weight plus the null-model collapse ratio."""
     from tcollapse.telemetry.null_model import expected_unique_null
 
-    w = q_conv.reshape(q_conv.shape[0], q_conv.shape[1], 9).to(torch.int64) + 1
+    q_cpu = q_conv.detach().cpu()
+    w = q_cpu.reshape(q_cpu.shape[0], q_cpu.shape[1], 9).to(torch.int64) + 1
     base3 = torch.tensor([3**i for i in range(9)], dtype=torch.int64)
     key = (w * base3).sum(dim=-1)
     per_channel_unique = []
-    for i in range(q_conv.shape[1]):
+    for i in range(q_cpu.shape[1]):
         per_channel_unique.append(int(torch.unique(key[:, i]).numel()))
-    total = q_conv.numel()
-    z = float((q_conv == 0).float().mean().item())
-    pos = float((q_conv > 0).float().mean().item())
-    neg = float((q_conv < 0).float().mean().item())
+    total = q_cpu.numel()
+    z = float((q_cpu == 0).float().mean().item())
+    pos = float((q_cpu > 0).float().mean().item())
+    neg = float((q_cpu < 0).float().mean().item())
     mean_u = sum(per_channel_unique) / len(per_channel_unique)
-    e_u = expected_unique_null(int(q_conv.shape[0]), z, pos, neg)
+    e_u = expected_unique_null(int(q_cpu.shape[0]), z, pos, neg)
     return {
         "unique_per_channel_mean": mean_u,
-        "u_frac": mean_u / q_conv.shape[0],
+        "u_frac": mean_u / q_cpu.shape[0],
         "expected_unique_null": e_u,
         "collapse_ratio": mean_u / e_u if e_u > 0 else float("nan"),
         "zero_frac": z,

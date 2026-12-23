@@ -64,6 +64,7 @@ def _ternary_mm_kernel(
     mask_n = offs_n < N
 
     acc = tl.zeros((BM, BN), dtype=tl.float32)
+    comp = tl.zeros((BM, BN), dtype=tl.float32)
     kbytes = sb_k
     for k0 in range(0, K, BK):
         kk = k0 + offs_k
@@ -78,7 +79,13 @@ def _ternary_mm_kernel(
             other=0,
         )
         w = _unpack_tile(packed, shift, kk[None, :] < K).to(tl.float32)
-        acc = tl.dot(a, tl.trans(w), acc, input_precision=PRECISION)
+        part = tl.dot(a, tl.trans(w), input_precision=PRECISION)
+        # compensated accumulation: keeps the FP32 result within a few ulp of the
+        # exact ternary sum instead of letting chunk round-off pile up
+        y = part - comp
+        t = acc + y
+        comp = (t - acc) - y
+        acc = t
 
     if PER_CHANNEL:
         g = tl.load(G + offs_n, mask=mask_n, other=1.0)
@@ -180,7 +187,75 @@ def _ternary_mm_skipzero_kernel(
             other=0.0,
         )
         acc += tl.sum(av * sgn[None, :], axis=1)
+    if PER_CHANNEL:
+        acc = acc * tl.load(G + pid_n)
+    else:
+        acc = acc * tl.load(G)
+    if HAS_BIAS:
+        acc = acc + tl.load(BIAS + pid_n)
     tl.store(C + offs_m * sc_m + pid_n * sc_n, acc, mask=mask_m)
+
+
+@triton.jit
+def _ternary_mv_kernel(
+    A, BP, G, BIAS, C,
+    M, N, K,
+    sa_m, sa_k,
+    sb_n, sb_k,
+    sc_m, sc_n,
+    PER_CHANNEL: tl.constexpr,
+    HAS_BIAS: tl.constexpr,
+    MPAD: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
+):
+    """Small-M path: no masked rows, one FMA per unpacked weight.
+
+    The tiled kernel rounds M up to BM >= 16 for tensor cores, which wastes 16x
+    of the arithmetic at batch 1. Here the row axis is padded only to the next
+    power of two of the real batch, so a batch-1 call does one multiply-add per
+    weight, which is the best a 2-bit decode can do without tensor cores.
+    """
+    pid_n = tl.program_id(0)
+    offs_n = pid_n * BN + tl.arange(0, BN)
+    mask_n = offs_n < N
+    offs_m = tl.arange(0, MPAD)
+    mask_m = offs_m < M
+    offs_k = tl.arange(0, BK)
+    byte_off = offs_k // 4
+    shift = ((offs_k % 4) * 2)[None, :]
+
+    acc = tl.zeros((MPAD, BN), dtype=tl.float32)
+    comp = tl.zeros((MPAD, BN), dtype=tl.float32)
+    for k0 in range(0, K, BK):
+        kk = k0 + offs_k
+        kmask = kk < K
+        a = tl.load(
+            A + offs_m[:, None] * sa_m + kk[None, :] * sa_k,
+            mask=mask_m[:, None] & kmask[None, :],
+            other=0.0,
+        )
+        packed = tl.load(
+            BP + offs_n[:, None] * sb_n + (k0 // 4 + byte_off)[None, :] * sb_k,
+            mask=mask_n[:, None] & kmask[None, :],
+            other=0,
+        )
+        w = _unpack_tile(packed, shift, kmask[None, :]).to(tl.float32)
+        part = tl.sum(a[:, None, :] * w[None, :, :], axis=2)
+        y = part - comp
+        t = acc + y
+        comp = (t - acc) - y
+        acc = t
+
+    if PER_CHANNEL:
+        g = tl.load(G + offs_n, mask=mask_n, other=1.0)
+        acc = acc * g[None, :]
+    else:
+        g = tl.load(G)
+        acc = acc * g
+    if HAS_BIAS:
+        b = tl.load(BIAS + offs_n, mask=mask_n, other=0.0)
+        acc = acc + b[None, :]
+    tl.store(C + offs_m[:, None] * sc_m + offs_n[None, :] * sc_n, acc, mask=mask_m[:, None] & mask_n[None, :])
+
 
 
 def _grid_mm(m, n, bm, bn):
@@ -188,8 +263,15 @@ def _grid_mm(m, n, bm, bn):
 
 
 def ternary_mm(x: torch.Tensor, pw: PackedTernary, bias: torch.Tensor | None = None,
-               precision: str = "ieee", bm: int = 32, bn: int = 64, bk: int = 64) -> torch.Tensor:
-    """Dense packed ternary matmul: y = x @ (gamma * Q)^T + bias."""
+               precision: str = "ieee", bm: int = 32, bn: int = 64, bk: int = 64,
+               warps: int = 4, stages: int = 3, path: str = "auto") -> torch.Tensor:
+    """Dense packed ternary matmul: y = x @ (gamma * Q)^T + bias.
+
+    ``path="auto"`` uses the small-M kernel (no masked rows) for batch <= 16 and
+    the tiled tensor-core-shaped kernel above that; pass ``path="dot"`` or
+    ``path="mv"`` to force one. Both paths share the 2-bit decode and FP32
+    compensated accumulation.
+    """
     m, k = x.shape
     n = pw.n
     if x.dtype != torch.float32:
@@ -197,6 +279,21 @@ def ternary_mm(x: torch.Tensor, pw: PackedTernary, bias: torch.Tensor | None = N
     x = x.contiguous()
     out = torch.empty((m, n), device=x.device, dtype=torch.float32)
     bias_arg = bias if bias is not None else x
+    use_mv = path == "mv" or (path == "auto" and m <= 16)
+    if use_mv:
+        mpad = 1 if m == 1 else (4 if m <= 4 else (8 if m <= 8 else 16))
+        _ternary_mv_kernel[(triton.cdiv(n, bn),)](
+            x, pw.packed, pw.gamma, bias_arg, out,
+            m, n, k,
+            x.stride(0), x.stride(1),
+            pw.packed.stride(0), pw.packed.stride(1),
+            out.stride(0), out.stride(1),
+            PER_CHANNEL=pw.per_channel,
+            HAS_BIAS=bias is not None,
+            MPAD=mpad, BN=bn, BK=bk,
+            num_warps=warps, num_stages=stages,
+        )
+        return out
     _ternary_mm_kernel[_grid_mm(m, n, bm, bn)](
         x, pw.packed, pw.gamma, bias_arg, out,
         m, n, k,
@@ -207,13 +304,14 @@ def ternary_mm(x: torch.Tensor, pw: PackedTernary, bias: torch.Tensor | None = N
         HAS_BIAS=bias is not None,
         PRECISION=precision,
         BM=bm, BN=bn, BK=bk,
-        num_warps=4, num_stages=3,
+        num_warps=warps, num_stages=stages,
     )
     return out
 
 
 def ternary_mm_int8(x_int8: torch.Tensor, x_scale: torch.Tensor, pw: PackedTernary,
-                    bias: torch.Tensor | None = None, bm: int = 32, bn: int = 64, bk: int = 64) -> torch.Tensor:
+                    bias: torch.Tensor | None = None, bm: int = 32, bn: int = 64, bk: int = 64,
+                    warps: int = 4, stages: int = 3) -> torch.Tensor:
     """Integer path: int8 activations (with per-row scale) against int8 trits, int32 accumulate."""
     m, k = x_int8.shape
     n = pw.n
@@ -229,7 +327,7 @@ def ternary_mm_int8(x_int8: torch.Tensor, x_scale: torch.Tensor, pw: PackedTerna
         PER_CHANNEL=pw.per_channel,
         HAS_BIAS=bias is not None,
         BM=bm, BN=bn, BK=bk,
-        num_warps=4, num_stages=3,
+        num_warps=warps, num_stages=stages,
     )
     return out
 
@@ -306,4 +404,17 @@ def quantize_absmax_int8(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 __all__ = [
     "PackedTernary", "SparseTernary", "pack_trits", "pad_k", "pack_matrix",
     "ternary_mm", "ternary_mm_int8", "ternary_mm_skipzero", "quantize_absmax_int8",
+    "noop_launch",
 ]
+
+
+@triton.jit
+def _noop_kernel(X):
+    # Present only to calibrate the per-launch floor of this device with the
+    # same measurement path the benchmarks use; it touches nothing.
+    if tl.program_id(0) == 1 << 30:
+        tl.store(X + 0, tl.load(X + 0))
+
+
+def noop_launch(x: torch.Tensor) -> None:
+    _noop_kernel[(1,)](x, num_warps=1)
