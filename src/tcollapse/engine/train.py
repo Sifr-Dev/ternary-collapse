@@ -109,7 +109,16 @@ def make_scheduler(optimizer, opt_cfg: dict, total_epochs: int):
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
 
-def quant_telemetry_for_model(model, dyn_summary: dict, snr_map: dict) -> dict:
+def _topk_mass(entry: dict, k: int) -> float:
+    motifs = entry.get("top_motifs") or []
+    total = entry.get("total_slices", 0)
+    if not total:
+        return 0.0
+    return float(sum(c for _i, c in motifs[:k]) / total)
+
+
+def quant_telemetry_for_model(model, dyn_summary: dict, snr_map: dict,
+                              prev_epoch_q: dict | None = None) -> dict:
     layers = find_quant_layers(model)
     out = {}
     for name, mod in layers.items():
@@ -121,7 +130,12 @@ def quant_telemetry_for_model(model, dyn_summary: dict, snr_map: dict) -> dict:
         )
         dyn = dyn_summary.get(name, {"sfr": 0.0, "ci": 0.0, "ci_ratio": 0.0})
         entry = {**m, **nm, "sfr": float(dyn["sfr"]), "ci": float(dyn["ci"]),
-                 "ci_ratio": float(dyn["ci_ratio"]), "snr_delta": float(snr_map.get(name, 0.0))}
+                 "ci_ratio": float(dyn["ci_ratio"]), "snr_delta": float(snr_map.get(name, 0.0)),
+                 "top1_mass": _topk_mass(m, 1), "top5_mass": _topk_mass(m, 5)}
+        if prev_epoch_q is not None and name in prev_epoch_q:
+            prev = prev_epoch_q[name]
+            if prev.shape == q.shape and q.numel():
+                entry["flip_rate_epoch"] = float((q.detach().cpu() != prev).float().mean().item())
         out[name] = entry
     if out:
         out["_mean"] = {
@@ -133,7 +147,55 @@ def quant_telemetry_for_model(model, dyn_summary: dict, snr_map: dict) -> dict:
     return out
 
 
-def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = False, epochs_override: int | None = None) -> dict:
+def snapshot_quantized(model) -> dict:
+    # Per-layer quantized weights at the current step (CPU int8), used to
+    # measure the epoch-to-epoch latent ternary flip rate.
+    return {n: m.get_quantized_weight()[0].detach().to("cpu") for n, m in find_quant_layers(model).items()}
+
+
+def grad_norm_step(model) -> dict:
+    # Per-step L2 norm of each quantized layer's gradient and of the whole
+    # parameter vector. Pure read of .grad, no numerics change.
+    per = {}
+    total_sq = 0.0
+    for name, mod in find_quant_layers(model).items():
+        g = mod.weight.grad
+        n2 = float(g.detach().float().pow(2).sum().item()) if g is not None else 0.0
+        per[name] = n2
+        total_sq += n2
+    per["_total"] = total_sq
+    return per
+
+
+def fp32_layer_stats(model, model_cfg: dict) -> dict:
+    # Collapse proxy for FP32 reference runs: per-layer weight zero fraction,
+    # abs-mean, and the fraction of latent weights that a ternary quantizer at
+    # the layer's own abs-mean scale would map to zero (|w| < 0.5 * gamma).
+    out = {}
+    for name, mod in model.named_modules():
+        w = getattr(mod, "weight", None)
+        if not isinstance(mod, (nn.Linear, nn.Conv2d)) or w is None or w.dim() < 2:
+            continue
+        wd = w.detach().float().cpu()
+        gamma = float(wd.abs().mean().item())
+        out[name] = {
+            "abs_mean": gamma,
+            "zero_frac_exact": float((wd == 0).float().mean().item()),
+            "latent_ternary_zero_frac": float((wd.abs() < 0.5 * gamma).float().mean().item()),
+        }
+    return out
+
+
+def run_training(
+    config_path,
+    dataset_name: str,
+    seed: int = 42,
+    smoke: bool = False,
+    epochs_override: int | None = None,
+    out_root=None,
+    snapshot_epochs: list[int] | None = None,
+    extra_metrics: bool = True,
+) -> dict:
     config_path = Path(config_path)
     cfg = load_toml(config_path)
     ds_cfg = load_toml(dataset_config_path(dataset_name))
@@ -166,7 +228,7 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
         epochs = epochs_override if epochs_override is not None else EPOCHS_MAP[(family, dataset_name)]
         max_train_batches = None
         max_val_batches = None
-        out_root = repo_root() / "results"
+        out_root = Path(out_root) if out_root is not None else repo_root() / "results"
 
     run_dir = out_root / dataset_name / family / run_id / f"seed_{seed}"
     ckpt_dir = run_dir / "checkpoints"
@@ -219,6 +281,24 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
     with open(run_dir / "config_resolved.json", "w", encoding="utf-8") as f:
         json.dump(resolved, f, indent=2)
 
+    # Phase 2 spectral snapshots: --snapshot-epochs "-1,8,20,40" saves the
+    # state at initialization (-1) and at the end of the named epochs.
+    snap_set = set(int(e) for e in (snapshot_epochs or []))
+    ckpt_seq_dir = run_dir / "checkpoints_seq"
+
+    def _save_snapshot(tag: str):
+        ckpt_seq_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {"state_dict": model.state_dict(), "epoch": tag, "config": cfg},
+            ckpt_seq_dir / f"ep_{tag}.pt",
+        )
+
+    if -1 in snap_set:
+        _save_snapshot("init")
+
+    prev_epoch_q = snapshot_quantized(model) if (is_quant and extra_metrics) else None
+    grad_accum: dict[str, list] = {}
+
     for epoch in range(epochs):
         epoch_t0 = time.time()
         model.train()
@@ -235,6 +315,12 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
             loss = criterion(logits, y)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
+            if extra_metrics:
+                g = grad_norm_step(model)
+                for k, v in g.items():
+                    acc = grad_accum.setdefault(k, [0.0, 0])
+                    acc[0] += v
+                    acc[1] += 1
             optimizer.step()
             if tracker is not None and step_idx >= steps_per_epoch - dyn_window - 2:
                 if step_idx < steps_per_epoch - dyn_window:
@@ -284,7 +370,15 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
         }
         if is_quant:
             dyn = tracker.epoch_summary() if tracker is not None else {}
-            record["quant_telemetry"] = quant_telemetry_for_model(model, dyn, last_snr)
+            record["quant_telemetry"] = quant_telemetry_for_model(
+                model, dyn, last_snr, prev_epoch_q=prev_epoch_q)
+            if extra_metrics:
+                prev_epoch_q = snapshot_quantized(model)
+        elif extra_metrics:
+            record["fp32_telemetry"] = fp32_layer_stats(model, model_cfg)
+        if extra_metrics and grad_accum:
+            record["grad_norms"] = {k: float((v[0] / max(v[1], 1)) ** 0.5) for k, v in grad_accum.items()}
+        grad_accum = {}
         metrics_f.write(json.dumps(record) + "\n")
         metrics_f.flush()
 
@@ -295,6 +389,8 @@ def run_training(config_path, dataset_name: str, seed: int = 42, smoke: bool = F
                 {"state_dict": model.state_dict(), "epoch": epoch, "val_acc": val_acc, "config": cfg},
                 ckpt_dir / "best.pt",
             )
+        if epoch in snap_set:
+            _save_snapshot(str(epoch))
         if scheduler is not None:
             scheduler.step()
         print(
@@ -380,8 +476,18 @@ def main():
     ap.add_argument("--dataset", required=True, choices=["cifar10", "fmnist"])
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--out-root", default=None,
+                    help="results root (default: <repo>/results); the run lands in "
+                         "<out-root>/<dataset>/<family>/<run>/seed_<seed>/")
+    ap.add_argument("--snapshot-epochs", default="",
+                    help="comma-separated epochs whose end state is saved under checkpoints_seq/ (-1 = init)")
+    ap.add_argument("--no-extra-metrics", action="store_true",
+                    help="skip per-epoch grad norms, flip rate and fp32 layer stats")
     args = ap.parse_args()
-    run_training(args.config, args.dataset, seed=args.seed, smoke=args.smoke)
+    snaps = [int(s) for s in args.snapshot_epochs.split(",") if s.strip()]
+    run_training(args.config, args.dataset, seed=args.seed, smoke=args.smoke,
+                 out_root=args.out_root, snapshot_epochs=snaps,
+                 extra_metrics=not args.no_extra_metrics)
 
 
 if __name__ == "__main__":
