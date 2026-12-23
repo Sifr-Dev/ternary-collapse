@@ -18,3 +18,6 @@ paper/*.bbl
 paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
+
+# Phase 2 snapshot checkpoints saved for spectral trajectories
+results/**/checkpoints_seq/*.pt

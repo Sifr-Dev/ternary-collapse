@@ -60,7 +60,7 @@ case "$STAGE" in
   hessian)
     gpu "$LOGS/hessian.log" "$PY" scripts/probe_spectral.py --mode hessian \
       --roots results results/phase2_core \
-      --hessian-seeds "${HESS_SEEDS:-42}" \
+      --hessian-seeds "${HESS_SEEDS:-42,137,256,512,1024}" \
       --hessian-datasets cifar10,fmnist \
       --power-iters 20 --hutchinson 16 \
       --out-hessian artifacts/phase2/hessian.json
@@ -72,9 +72,12 @@ case "$STAGE" in
       --out artifacts/phase2/plasticity.json
     ;;
   falsification)
+    # run_multiseed already wraps every training run in this same lock file, so
+    # the driver is passed --no-gpu-lock and the outer flock here is the only
+    # holder. Nesting the two deadlocks the child against its own parent.
     gpu "$LOGS/falsification.log" "$PY" scripts/run_multiseed.py \
       --suite falsification --seeds "${FALS_SEEDS:-42,137,256}" \
-      --runs "${FALS_RUNS:-f_m6_lr2x,f_m6_lr05x,f_m6_prenorm}"
+      --runs "${FALS_RUNS:-f_m6_lr2x,f_m6_lr05x,f_m6_prenorm}" --no-gpu-lock
     ;;
   aggregate)
     "$PY" scripts/phase2_aggregate.py --allow-missing \

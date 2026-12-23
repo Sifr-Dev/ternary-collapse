@@ -178,7 +178,7 @@ def activation_spectra(model, loader, device, n_images: int, is_vgg: bool) -> di
     out = {}
     for name, chunks in acts.items():
         a = torch.cat(chunks, dim=0)
-        flat = a.reshape(a.shape[0], -1).numpy()
+        flat = a.reshape(a.shape[0], -1).cpu().numpy()
         out[name] = {"zero_frac": float((flat == 0).mean()), **spectrum_block(flat)}
     pen = torch.cat(feats, dim=0).numpy()
     out["penultimate"] = {"zero_frac": float((pen == 0).mean()), **spectrum_block(pen)}
@@ -312,6 +312,12 @@ def main(argv=None) -> int:
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--snapshot-seed", type=int, default=256,
                     help="seed whose checkpoints_seq snapshots feed the spectral trajectory")
+    ap.add_argument("--spectral-seeds", default="",
+                    help="comma list of seeds for the spectral probe (overrides --snapshot-seed)")
+    ap.add_argument("--merge-spectral", action="store_true",
+                    help="merge resulting runs into an existing --out-spectral receipt")
+    ap.add_argument("--skip-existing", action="store_true",
+                    help="skip runs already present in the merge target")
     ap.add_argument("--hessian-seeds", default="42,256")
     ap.add_argument("--hessian-datasets", default="cifar10,fmnist")
     ap.add_argument("--n-images", type=int, default=512)
@@ -327,9 +333,18 @@ def main(argv=None) -> int:
     families = [s for s in args.families.split(",") if s.strip()]
 
     if args.mode in ("spectral", "both"):
-        spec_roots = {k: v for k, v in discover(roots, datasets, families, [args.snapshot_seed]).items()}
+        spec_seeds = ([int(s) for s in args.spectral_seeds.split(",") if s.strip()]
+                      if args.spectral_seeds else [args.snapshot_seed])
+        p = args.out_spectral if os.path.isabs(args.out_spectral) else os.path.join(REPO, args.out_spectral)
+        existing = {}
+        if args.merge_spectral and os.path.exists(p):
+            existing = {(r["dataset"], r["family"], r["run_id"], r["seed"]): r
+                        for r in json.load(open(p)).get("runs", [])}
+        spec_roots = discover(roots, datasets, families, spec_seeds)
+        if args.skip_existing:
+            spec_roots = {k: v for k, v in spec_roots.items() if k not in existing}
         recs = []
-        print(f"spectral: {len(spec_roots)} runs for seed {args.snapshot_seed}", flush=True)
+        print(f"spectral: {len(spec_roots)} runs for seeds {spec_seeds}", flush=True)
         for (ds, fam, run, seed), ck in spec_roots.items():
             run_dir = os.path.dirname(os.path.dirname(ck))
             snaps = [("final", ck)]
@@ -366,10 +381,16 @@ def main(argv=None) -> int:
                               "ternary layers use the standard quantizer",
                    "activations": f"post-ReLU outputs and penultimate features on a fixed {args.n_images}-image "
                                   "evaluation slice",
-                   "snapshot_seed": args.snapshot_seed,
+                   "snapshot_seeds": spec_seeds,
+                   "snapshot_trajectory_seed": 256,
                },
-               "runs": recs}
-        p = args.out_spectral if os.path.isabs(args.out_spectral) else os.path.join(REPO, args.out_spectral)
+               "runs": list(existing.values()) + recs}
+        if existing and args.merge_spectral:
+            merged = {}
+            for r in out["runs"]:
+                merged[(r["dataset"], r["family"], r["run_id"], r["seed"])] = r
+            out["runs"] = list(merged.values())
+        out["runs"].sort(key=lambda r: (r["dataset"], r["family"], r["run_id"], r["seed"]))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         json.dump(out, open(p, "w"), indent=2)
         print(f"wrote {p}")
