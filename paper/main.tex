@@ -591,70 +591,113 @@ both.}
 \section{Systems implications of filter collapse}
 \label{sec:systems}
 
-A collapsed layer is a layer with a small pattern vocabulary. That is an
-opportunity for a packed ternary kernel: if a small set of $3\times3$ patterns
-covers most of the mass, a kernel can replace the general per-output-channel
-contraction with one tap reduction per unique code, and the packing overhead is
-amortized over the repeated patterns. Figure~\ref{fig:kernels} measures whether
-that trade pays on an RTX 4060 Laptop (sm\_89) against the Tensor Core paths that
-cuBLAS and cuDNN dispatch to.
+A collapsed layer is a layer with a small pattern vocabulary, and that is exactly
+what a packed ternary kernel would want to exploit: fewer distinct patterns means
+more repeated codes, and repetition is what a codebook or a grouped tap reduction
+turns into arithmetic savings. This section asks two separate questions of the
+same measurement, whether packing buys \emph{footprint} and whether it buys
+\emph{time}, on an RTX 4060 Laptop (sm\_89) against the Tensor Core paths that
+cuBLAS and cuDNN dispatch to. The two answers turn out to be different.
+
+\paragraph{Correctness first.}
+A kernel comparison is worthless if the kernel is wrong, so every timing run is
+gated on a float64 reference. Across \knOracleCases{} cases the gate reports
+\knOracleFails{} failures, with \knOracleReal{} of the cases run on weights from
+real trained checkpoints rather than synthetic draws, and the worst absolute
+deviation on those real cases is \knRealErr. Integer-accumulation kernels must
+match exactly, and pack and unpack must be bitwise identical; both do. A kernel
+that fails at a shape is reported as unsupported there and is never timed.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig5_kernel_performance.pdf}
 \caption{Packed and collapsed ternary kernels on sm\_89. (a) Latency against
-batch size for the heaviest measured convolutional layer, the packed ternary
-path against the FP32, FP16 and bfloat16 baselines. (b) Weight footprint of the
-same layer. (c) Break-even crossover: dense packed ternary latency divided by
-the grouped codebook path as a function of the collapse ratio, so values above
-one favour the grouped path; dotted verticals mark measured crossover points.}
+batch size for the heaviest measured convolutional layer, the packed ternary path
+against the FP32, FP16 and bfloat16 baselines that dispatch to Tensor Cores.
+(b) Weight footprint of the same layer. (c) Break-even crossover of the grouped
+codebook path: dense packed ternary latency divided by the grouped path as a
+function of the \emph{per-input-channel} collapse ratio, so values above one
+favour the grouped path; dotted verticals mark measured crossover points.}
 \label{fig:kernels}
 \end{figure}
 
 \begin{table}[t]
 \centering\small
-\caption{Measured kernel configurations on sm\_89. Latency is the median over
-timed repetitions, footprint is the stored weight bytes, and bits per parameter
-includes packing padding. Generated from the kernel latency receipt.}
+\caption{Each ternary kernel against the fastest PyTorch baseline measured in the
+same case (FP32, FP16, BF16 and torch.compile, so the comparison is tuned per
+case). Values are the slowdown ratio, above one meaning slower than the baseline.
+Bits per parameter is as recorded by the harness, including packing padding and
+any per-channel scale. Generated from the kernel receipts.}
 \label{tab:kernels}
 \IfFileExists{generated/tables/kernel_bench.tex}{\input{generated/tables/kernel_bench.tex}}{\textit{receipt pending}}
 \end{table}
 
 \paragraph{Footprint is a real win.}
 Storing a trit in two bits is arithmetic, and the measurement agrees:
-\memorySummary. This part of the case is not in doubt, and it is what a
-deployment would notice first, because the weight table moves eight times fewer
-bytes from memory per inference and the same \nPatterns{} pattern space is
-addressable with a byte-aligned row layout.
+\memorySummary. Nothing about that depends on the batch size or the layer, and it
+is what a deployment notices first: eight times fewer weight bytes move from
+memory per inference, and the same \nPatterns{} pattern space stays addressable
+with a byte-aligned row layout.
 
-\paragraph{Latency is not.}
-Wall latency says the opposite, and we report it as measured:
-\latencySummary. The measured weight bandwidth explains why. The packed path
-streams \bwTernary{} GB/s against \bwFp{} GB/s for the FP16 baseline, so at
-these shapes the kernel is not bandwidth-bound at all: the in-register unpack
-and the Triton-generated reduction, not the weight traffic, set the time. A
-2-bit representation only buys latency where the kernel is limited by how fast
-weights arrive, and on this GPU at these layer sizes it is not.
+\paragraph{Wall latency is not, anywhere we looked.}
+\latencySummary. That is not a single unlucky shape. Across \knCases{} timed
+cases and four ternary kernels, \knWins{} of them ran faster than the best
+baseline measured in the same case, and Table~\ref{tab:kernels} gives the range:
+the packed dense matmul is \knMmPackedBest$\times$ to
+\knMmPackedWorst$\times$ slower with a median of
+\knMmPackedMedian$\times$, the int8 path
+\knMmIntBest$\times$ to \knMmIntWorst$\times$, the zero-skip
+path \knMmSkipBest$\times$ to \knMmSkipWorst$\times$,
+and the packed dense $3\times3$ convolution \knConvPackedBest$\times$
+to \knConvPackedWorst$\times$. We state it plainly because it is the
+honest result: \emph{no batch size and no shape in this study has the packed path
+winning on latency against the tuned PyTorch baselines}.
 
-\paragraph{Where the crossover actually is, and why it is not reached.}
-The grouped codebook path is the one that exploits collapse directly: it replaces
-the per-layer contraction over output channels with one reduction per unique
-code, so its cost falls as the number of unique codes falls. \crossoverSummary.
-Across the measured layers and batch sizes the break-even collapse ratio lies
-between \crossMin{} and \crossMax, and the best measured speedup at the most
-collapsed sampled point is $\crossBestSpeedup\times$.
+\paragraph{Why, and what it would take.}
+Two facts explain the gap. First, the device launch floor is \knLaunchUs{}
+$\mu$s amortized per kernel invocation, and on the trained layer shapes the
+weight tiles are L2-resident, so the packed path has almost no traffic to save and
+pays the unpack cost in registers for nothing. Second, even the one shape that is
+too large to cache behaves the same way. On a \knBigShape{} matrix with
+\knBigParams{} weights, \knBigMemPacked{} MB packed against \knBigMemFull{} MB at
+FP32, batch 1 gives \knBigTernMs{} ms against \knBigFullMs{} ms for cuBLAS FP32,
+a tie, and \knBigHalfSlower$\times$ slower than FP16 at \knBigHalfMs{} ms. At
+batch 8 cuBLAS switches to Tensor Cores and the packed path falls
+\knBigLaterSlower$\times$ behind. In other words, when the weights finally do not fit
+in cache the kernel is bound by decode arithmetic rather than by weight traffic,
+so 2 bits per weight buys nothing: this kernel decodes at roughly 64 G weights per
+second, which is an arithmetic limit, not a bandwidth limit.
 
-The trained networks do not reach that regime. The most collapsed convolutional
-layer in the naive CIFAR-10 network ends at $\rho=\rhoMostCollapsed$, well above
-the most permissive measured boundary, and \nConvBelowCross{} of
-\nConvTotalCross{} convolutional layers fall below it. So the summary is
-conditional and, for this hardware and these shapes, negative: packed ternary
-arithmetic buys footprint, the grouped codebook buys compute only at a collapse
-far stronger than training produces, and neither wins wall latency against the
-Tensor Core FP16 path at the layer sizes of this study. We report that as a
-result rather than as a caveat, because it is the honest boundary on the systems
-argument and it tells the next experiment where to look: a much deeper collapse,
-or a hardware path where 2-bit weight traffic is actually the bottleneck.
+\paragraph{Two different collapse ratios, never interchanged.}
+The crossover argument needs a ratio that a kernel can exploit, and that is not
+the same ratio Section~\ref{sec:results} reports. The telemetry ratio is a pooled
+occupancy measure over the layer's whole $3^9$ pattern space. The
+kernel-exploitable quantity is narrower: per input channel, the number of
+\emph{unique} $3\times3$ trit codes divided by the matched-sparsity null
+expectation for that channel, because the grouped path can only deduplicate codes
+that a single input channel actually repeats. Recomputed from \knPerChanRecords{}
+convolutional layer records spanning \knPerChanLayers{} distinct layers of the
+trained checkpoints, that ratio measures \knPerChanMin{} to \knPerChanMax.
+
+Against that definition the grouped codebook path breaks even only below a
+collapse ratio of \crossMin{} to \crossMax, with a best measured speedup of
+$\crossBestSpeedup\times$ at the most collapsed point sampled, against an analytic
+bound the kernel thread derived for the same layers. The trained filters need to
+be two to six times more collapsed per channel than they are to reach that
+regime. The honest conclusion is therefore conditional and negative: packed
+ternary arithmetic buys footprint of eight to sixteen times, the grouped codebook
+buys compute only at a collapse far stronger than training produces, and neither
+wins wall latency against the Tensor Core FP16 path at the layer sizes of this
+study.
+
+\paragraph{Reported as falsified.}
+Three designs did not survive. The zero-skip linear variant, which stores only
+nonzero indices and signs, loses to everything else (\knMmSkipBest$\times$ to \knMmSkipWorst$\times$ slower) because its index bytes
+cost more than the multiplications it avoids. A tf32 decode variant failed the
+error gate at \knTfDecodeRel{} relative error and was excluded from timing. A
+byte-vectorized decode kernel failed the oracle gate outright and was removed
+rather than fixed in place. We report all three because a systems section that
+only lists the fastest path is not a measurement.
 
 \section{Falsification audit}
 \label{sec:falsification}
