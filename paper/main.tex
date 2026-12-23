@@ -559,11 +559,14 @@ precisions: \plasticitySummary.
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.62\linewidth]{figures/fig4_plasticity_frontier.pdf}
-\caption{Accuracy versus plasticity-loss frontier. Each point is one
-configuration; the horizontal axis is flip-rate recovery under distribution
-shift and the vertical axis is adaptation accuracy. Points in the lower left
-adapt well but do not relearn their ternary vocabulary; points in the upper right
-do both.}
+\caption{Plasticity under distribution shift. Each point is one warm-started
+adaptation probe (label permutation, five-class subset, or additive input
+noise); the horizontal axis is the fraction of ternary weights that changed
+during adaptation, the vertical axis is (a) accuracy on the shifted task and
+(b) retention of the original task. Circles are the dense MLP, squares VGG-11;
+violet is b1.58 and grey full precision. A point far to the left adapted well
+without relearning its ternary vocabulary; a point in the upper right did
+both.}
 \label{fig:plasticity}
 \end{figure}
 
@@ -582,10 +585,13 @@ Figure~\ref{fig:kernels} measures whether that trade pays on an RTX 4060 Laptop
 \centering
 \includegraphics[width=\linewidth]{figures/fig5_kernel_performance.pdf}
 \caption{Packed and collapsed ternary kernels on sm\_89. (a) Latency against
-batch size for the packed ternary path and the FP16 and FP32 baselines.
-(b) Weight footprint. (c) Break-even crossover: reference latency divided by
-ternary latency as a function of collapse rate, so values above one favour the
-ternary path.}
+batch size for the heaviest measured layer, packed ternary paths against the
+FP32, FP16 and bfloat16 baselines that dispatch to Tensor Cores. (b) Weight
+footprint of the same layer, 2 bits per weight for the packed paths against 16
+and 32 for the baselines. (c) Break-even crossover: dense packed ternary latency
+divided by the grouped codebook path as a function of the collapse ratio, so
+values above one favour the grouped path; dotted verticals mark the measured
+crossover points.}
 \label{fig:kernels}
 \end{figure}
 
