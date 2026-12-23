@@ -1728,6 +1728,26 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
             ctx["classifierPName"] = f"\\texttt{{{tex(worst[0])}}}"
             ctx["classifierPval"] = fnum(worst[1], ".3f")
 
+    # how many convolutional layers of the naive runs sit at the p floor
+    for ds in DATASETS:
+        tag = "Cifar" if ds == "cifar10" else "Fmn"
+        for fam in FAMILIES:
+            run = naive_run(ds, fam)
+            if not run:
+                continue
+            conv = [l for l in run["layers"]
+                    if layer_name(l).startswith(("features.", "hidden_blocks."))]
+            sig = [l for l in conv if (layer_p(l) or 1.0) <= 0.002]
+            ftag = "Mlp" if fam == "mlp" else "Vgg"
+            ctx[f"nConv{ftag}{tag}"] = str(len(conv))
+            if fam == "vgg11" and ds == "cifar10":
+                ctx["nConvLayersVgg"] = str(len(conv))
+            ctx[f"nConvSig{ftag}{tag}"] = str(len(sig))
+            if ds == "fmnist" and fam == "vgg11" and conv:
+                first = conv[0]
+                ctx["pVggFmnFirstConv"] = fnum(layer_p(first), ".3f")
+                ctx["layerVggFmnFirstConv"] = f"\\texttt{{{tex(layer_name(first))}}}"
+
     # dense-family depth profile: first hidden layer against the rest
     mlp_run = naive_run("cifar10", "mlp")
     if mlp_run:

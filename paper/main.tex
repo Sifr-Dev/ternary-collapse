@@ -62,7 +62,7 @@ occupancy: the layer-mean collapse ratio, observed distinct patterns over the
 matched-sparsity null expectation, is \rhoMlpCifarNaive{} for the dense MLP and
 \rhoVggCifarNaive{} for the convolutional network on CIFAR-10, with a
 per-layer parametric-bootstrap $p$ at the resolution floor $p=\pFloor$ in every
-convolutional layer of the naive network. The entropy deficit above the null is
+one of the \nConvLayersVgg{} convolutional layers of the naive CIFAR-10 network. The entropy deficit above the null is
 \dhMlpCifarNaive{} bits and \dhVggCifarNaive{} bits respectively. A
 hysteresis-plus-pre-norm stabilization recipe restores the dense MLP to the null
 ($\rho=\rhoMlpCifarStab$, $p=\pMlpCifarStab$) but leaves the convolutional
@@ -392,8 +392,13 @@ $\rho=\rhoVggCifarNaive$ and $\rho=\rhoVggFmnNaive$, with deficits of
 \dhVggCifarNaive{} and \dhVggFmnNaive{} bits.
 % receipt: paper/generated/tables/collapse_telemetry.tex
 Table~\ref{tab:collapse} gives the per-run values and the most significant
-per-layer parametric-bootstrap $p$. The convolutional network is significantly
-below its null in every convolutional layer, at the $p=\pFloor$ floor.
+per-layer parametric-bootstrap $p$. On CIFAR-10 all \nConvSigVggCifar{} of the
+\nConvLayersVgg{} convolutional layers of the naive network sit below their null
+at the $p=\pFloor$ floor. Fashion-MNIST is not uniform: \nConvSigVggFmn{} of the
+\nConvLayersVgg{} convolutional layers clear the test, and the exception is the
+first layer, \layerVggFmnFirstConv{} at $p=\pVggFmnFirstConv$, where the null
+expectation is already close to the observed occupancy because the input channel
+count is small enough that the layer has little room to concentrate.
 
 \begin{table}[t]
 \centering\small
@@ -415,9 +420,10 @@ return close to the null: the most collapsed layer is \layerMinVggName{} at
 $\rho=\layerMinVggRho$ and the least collapsed convolutional layer is
 \layerMaxVggName{} at $\rho=\layerMaxVggRho$. The classifier layers are the least
 collapsed, and none of them reaches significance: the smallest classifier
-$p$-value is $\classifierPval$ at \classifierPName{}. Early layers see the input directly and late layers are close to
-the decision surface; the layers in between are where repeated ternary
-projection has room to build a small vocabulary.
+$p$-value is $\classifierPval$ at \classifierPName{}. A plausible reading, which the probes in Section~\ref{sec:anatomy} can only
+partly test, is that early layers see the input directly and late layers sit
+close to the decision surface, leaving the middle of the stack as the place
+where repeated ternary projection has room to build a small vocabulary.
 
 \subsection{Weight sharing changes the picture}
 \label{sec:sharing}
