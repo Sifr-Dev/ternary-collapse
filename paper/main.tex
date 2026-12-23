@@ -463,27 +463,48 @@ Raw identifiers overstate diversity, because a filter and its rotoreflection are
 the same detector. Canonicalizing to $D_4$ orbits compresses the occupied set
 substantially: the largest orbit-reduction ratio in the receipts is
 \orbitReductionMax$\times$, in layer \orbitReductionLayer, where
-\nPatternsMinus{} raw identifiers collapse to \orbitReductionOrbits{} orbits.
-Figure~\ref{fig:orbits} shows the orbit mass distribution and the learned
-archetypes.
+\orbitReductionRaw{} raw identifiers collapse to \orbitReductionOrbits{}
+orbits.
+
+The matched-sparsity null of Section~\ref{sec:nulls} asks whether a layer uses
+fewer \emph{patterns} than its sparsity allows. The spatial-permutation null asks
+a different and sharper question: given the exact multiset of values in every
+filter, does the layer place them in a smaller set of orbit classes than a random
+relabelling of the nine spatial positions would? The permutation keeps each
+filter's composition and the layer's per-position marginals, so it isolates
+learned geometry rather than sparsity. Figure~\ref{fig:orbits} reports both the
+orbit classes occupied and the enrichment ratio, the null's orbit count over the
+observed one, which exceeds one when the layer concentrates.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig2_d4_orbits.pdf}
-\caption{$D_4$ orbit structure of the learned ternary filters. (a) Orbit mass by
-rank, empirical against the spatial-permutation null, which keeps each filter's
-value composition and randomizes its layout. (b) Empirical mass divided by null
-mass at each rank; values above one are orbits used more than geometry alone
-predicts. Bottom: the dominant orbit archetypes drawn as $3\times3$ ternary
-grids, red positive, blue negative, white zero, labelled with their share of
-mass.}
+\caption{$D_4$ orbit structure of the learned ternary filters for the naive
+b1.58\ runs. (a) Orbit classes occupied per convolutional layer against the mean
+of the spatial-permutation null; the shaded band is the filter-bootstrap 95\
+percent interval on the observed count. (b) Enrichment ratio $R$, the null's
+mean orbit count over the observed one, with its 95\ percent interval; the
+dotted line is $R=1$, no concentration beyond relabelling. Bottom: the dominant
+filter archetypes, drawn as $3\times3$ ternary grids (red positive, blue
+negative, white zero) labelled with their share of the layer's filter mass.}
 \label{fig:orbits}
 \end{figure}
 
-The archetype cards are the mechanistic content of the collapse: a small set of
+On the naive convolutional runs the enrichment is $R=\enrichVggCifarNaive$ on
+CIFAR-10 with \nOrbitSigVggCifarNaive{} of \nOrbitLayersVgg{} layers significant
+at the $5\%$ level, and $R=\enrichVggFmnNaive$ on Fashion-MNIST. The single most
+used orbit class carries \topOrbitMassVggCifarNaive{} of the filter mass against
+\topOrbitMassNullVggCifarNaive{} under the null. Stabilization moves the
+convolutional enrichment to $R=\enrichVggCifarStab$ and $R=\enrichVggFmnStab$,
+which is the same dissociation Section~\ref{sec:stabilisation} reports for
+occupancy: the recipe does not restore the convolutional vocabulary.
+
+The archetype cards are the mechanistic content of the collapse. A small set of
 edge, stripe and centre-blob detectors carries a large share of the mass, and
-these are exactly the patterns a packed kernel could exploit, because they are
-sparse in zeros and repeated across channels.
+those are exactly the patterns a packed kernel could exploit, because they are
+sparse in zeros and repeated across channels. Figure~\ref{fig:orbits} labels each
+card with its share, so the cards can be read as the top of the distribution the
+enrichment ratio summarizes.
 
 \section{Mechanistic anatomy}
 \label{sec:anatomy}

@@ -1701,6 +1701,40 @@ def write_provenance(rc, trajs, note_lines):
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
+REQUIRED_MACROS = (
+    # state space and group theory constants
+    "nPatterns", "nPatternsMinus", "nOrbitsDfour", "nOrbitsDfourZtwo",
+    "nBurnsideSumD", "nOrbitsObservedZtwo", "pFloor", "rhoInit",
+    # seeds
+    "nSeedsAll", "seedList", "nSeedsAcc", "seedListAcc",
+    # collapse telemetry
+    "rhoMlpCifarNaive", "dhMlpCifarNaive", "pMlpCifarNaive",
+    "rhoMlpCifarStab", "dhMlpCifarStab", "pMlpCifarStab",
+    "rhoVggCifarNaive", "dhVggCifarNaive", "pVggCifarNaive",
+    "rhoVggCifarStab", "dhVggCifarStab", "pVggCifarStab",
+    "rhoMlpFmnNaive", "dhMlpFmnNaive", "pMlpFmnNaive",
+    "rhoMlpFmnStab", "dhMlpFmnStab", "pMlpFmnStab",
+    "rhoVggFmnNaive", "dhVggFmnNaive", "pVggFmnNaive",
+    "rhoVggFmnStab", "dhVggFmnStab", "pVggFmnStab",
+    # per-layer structure
+    "nConvLayersVgg", "nConvSigVggCifar", "nConvSigVggFmn",
+    "pVggFmnFirstConv", "layerVggFmnFirstConv",
+    "layerMinVggName", "layerMinVggRho", "layerMaxVggName", "layerMaxVggRho",
+    "classifierPName", "classifierPval",
+    "mlpInputLayer", "mlpInputRho", "mlpDeepRho",
+    # orbits
+    "orbitReductionMax", "orbitReductionLayer", "orbitReductionOrbits",
+    "orbitReductionRaw",
+    "enrichVggCifarNaive", "enrichVggFmnNaive", "enrichVggCifarStab",
+    "enrichVggFmnStab", "nOrbitSigVggCifarNaive", "nOrbitLayersVgg",
+    "topOrbitMassVggCifarNaive", "topOrbitMassNullVggCifarNaive",
+    # spectra
+    "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
+    # generated sentences
+    "hessSummary", "plasticitySummary", "memorySummary", "latencySummary",
+    "crossoverSummary", "falsificationSummary",
+)
+
 def burnside_counts():
     """Exact orbit counts of the D4 and D4 x Z2 actions on {-1,0,+1}^9."""
     def fixed_counts():
@@ -2034,6 +2068,40 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     if init:
         ctx["rhoInit"] = fnum(float(np.mean(init)), ".3f")
 
+    # orbit concentration against the spatial-permutation null
+    orbits, _ = _orbit_layers(rc)
+    if orbits:
+        for ds in DATASETS:
+            tag = "Cifar" if ds == "cifar10" else "Fmn"
+            for fam in FAMILIES:
+                ftag = "Mlp" if fam == "mlp" else "Vgg"
+                for rung in ("naive", "stab"):
+                    sub = [o for o in orbits if o["dataset"] == ds and o["family"] == fam
+                           and rung in o["run"]]
+                    if not sub:
+                        continue
+                    seeds = sorted({o["seed"] for o in sub if o["seed"] is not None})
+                    if seeds:
+                        sub = [o for o in sub if o["seed"] == seeds[0]]
+                    enr = [o["enrich"] for o in sub if o["enrich"] is not None]
+                    if enr:
+                        ctx[f"enrich{ftag}{tag}{_rung_macro(rung)}"] = fnum(
+                            float(np.mean(enr)), ".3f")
+                    ps = [o["p"] for o in sub if o["p"] is not None]
+                    if ps:
+                        ctx[f"enrichP{ftag}{tag}{_rung_macro(rung)}"] = fnum(min(ps), ".3f")
+                    n_sig = sum(1 for o in sub if (o["p"] or 1.0) < 0.05)
+                    ctx[f"nOrbitSig{ftag}{tag}{_rung_macro(rung)}"] = str(n_sig)
+                    ctx[f"nOrbitLayers{ftag}{tag}"] = str(len(sub))
+                    t1 = [o["top1"] for o in sub if o["top1"] is not None]
+                    t1n = [o["top1_null"] for o in sub if o["top1_null"] is not None]
+                    if t1:
+                        ctx[f"topOrbitMass{ftag}{tag}{_rung_macro(rung)}"] = fnum(
+                            float(np.mean(t1)), ".4f")
+                    if t1n:
+                        ctx[f"topOrbitMassNull{ftag}{tag}{_rung_macro(rung)}"] = fnum(
+                            float(np.mean(t1n)), ".4f")
+
     # generated prose sentences for the receipt-backed findings
     ctx["hessSummary"] = summary_hessian(rc)
     ctx["plasticitySummary"] = summary_plasticity(rc)
@@ -2041,6 +2109,8 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     ctx["latencySummary"] = summary_latency(rc)
     ctx["crossoverSummary"] = summary_crossover(rc)
     ctx["falsificationSummary"] = summary_falsification(rc)
+    for name in REQUIRED_MACROS:
+        ctx.setdefault(name, PENDING)
     return ctx
 
 
