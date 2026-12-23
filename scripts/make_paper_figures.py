@@ -52,6 +52,14 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIGDIR = os.path.join(REPO, "paper", "figures")
 GENDIR = os.path.join(REPO, "paper", "generated")
 TABDIR = os.path.join(GENDIR, "tables")
+
+
+def set_outputs(base):
+    """Repoint the output tree, so a self-test never touches the real paper."""
+    global FIGDIR, GENDIR, TABDIR
+    FIGDIR = os.path.join(base, "figures")
+    GENDIR = os.path.join(base, "generated")
+    TABDIR = os.path.join(GENDIR, "tables")
 ARTIFACT_ROOT = os.path.join(REPO, "artifacts", "phase2")
 RESULTS_ROOT = os.path.join(REPO, "results")
 
@@ -1485,9 +1493,9 @@ def latex_int(v):
 PENDING = "MISSING"
 
 
-def seeds_present(acc, ms_acc, tele_runs):
-    """Seeds carrying both accuracy and collapse telemetry for every headline rung."""
-    acc_sets, tel_sets = [], []
+def seeds_accuracy(acc, ms_acc):
+    """Seeds present for every headline accuracy rung."""
+    sets = []
     for ds in DATASETS:
         for fam in FAMILIES:
             for rung in ("fp32", "naive", "stab"):
@@ -1495,20 +1503,28 @@ def seeds_present(acc, ms_acc, tele_runs):
                 vals = set(acc["best_val_acc"].get((run, ds, fam), {}))
                 vals |= set(ms_acc.get((run, ds, fam), {}))
                 if vals:
-                    acc_sets.append(vals)
+                    sets.append(vals)
+    if not sets:
+        return []
+    common = set.intersection(*sets)
+    return sorted(common or set.union(*sets))
+
+
+def seeds_telemetry(tele_runs):
+    """Seeds present in the collapse telemetry of every headline naive run."""
+    sets = []
     for ds in DATASETS:
         for fam in FAMILIES:
             run = HEADLINE[fam]["naive"]
-            tel_sets += [set(s for s in [r["seed"] for r in tele_runs
-                                         if r["run"] == run and r["dataset"] == ds
-                                         and r["family"] == fam] if s is not None)]
-    tel_sets = [s for s in tel_sets if s]
-    base = set.intersection(*acc_sets) if acc_sets else set()
-    if tel_sets:
-        base &= set.union(*tel_sets)
-    if not base:
-        base = set.union(*acc_sets) if acc_sets else set()
-    return sorted(base)
+            vals = {r["seed"] for r in tele_runs
+                    if r["run"] == run and r["dataset"] == ds and r["family"] == fam
+                    and r["seed"] is not None}
+            if vals:
+                sets.append(vals)
+    if not sets:
+        return []
+    common = set.intersection(*sets)
+    return sorted(common or set.union(*sets))
 
 
 def summary_hessian(rc):
@@ -1676,10 +1692,13 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
         ctx[f"dh{fam}{ds}{rung}"] = fnum(r["dh"], ".3f")
         ctx[f"p{fam}{ds}{rung}"] = fnum(r["p"], ".3f")
 
-    # seeds
-    seeds = seeds_present(acc, ms_acc, tele_runs)
-    ctx["nSeedsAll"] = str(len(seeds)) if seeds else "0"
-    ctx["seedList"] = ", ".join(str(s) for s in seeds) if seeds else "none"
+    # seeds: the collapse claims rest on telemetry, the accuracy table on summaries
+    tel_seeds = seeds_telemetry(tele_runs)
+    acc_seeds = seeds_accuracy(acc, ms_acc)
+    ctx["nSeedsAll"] = str(len(tel_seeds)) if tel_seeds else "0"
+    ctx["seedList"] = ", ".join(str(s) for s in tel_seeds) if tel_seeds else "none"
+    ctx["nSeedsAcc"] = str(len(acc_seeds)) if acc_seeds else "0"
+    ctx["seedListAcc"] = ", ".join(str(s) for s in acc_seeds) if acc_seeds else "none"
 
     # bootstrap floor from the smallest observed p
     ps = [r["p"] for r in collapse_rows if r["p"] is not None]
@@ -1777,6 +1796,178 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     return ctx
 
 
+
+# --------------------------------------------------------------------------
+# self-test: synthetic receipts, to prove the adapters before the real ones land
+# --------------------------------------------------------------------------
+def write_synthetic_receipts(root):
+    """Write one receipt per kind with the shape paper/RECEIPT_CONTRACT.md states."""
+    rng = np.random.default_rng(7)
+    os.makedirs(root, exist_ok=True)
+
+    def layer(name, n_slices, seed):
+        r = np.random.default_rng(seed)
+        cr = float(np.clip(r.normal(0.92, 0.05), 0.6, 1.05))
+        d4 = int(r.integers(2200, 2862))
+        raw = int(r.integers(9000, 19000))
+        return {"layer": name, "total_slices": n_slices, "unique_raw": raw,
+                "unique_d4": d4, "unique_d4z2": min(d4, 1444),
+                "orbit_reduction_raw_over_d4": raw / d4,
+                "H_emp_raw": 12.0, "H_null": 14.0,
+                "E_U_null": raw / cr, "delta_H_struct": float(2.0 + r.normal(0, 0.2)),
+                "collapse_ratio": cr, "excess_collapse": 1 - cr,
+                "zero_frac": 0.34, "pos_frac": 0.33, "neg_frac": 0.33,
+                "parametric_bootstrap": {"p_value_le_obs": 0.001}}
+
+    runs = []
+    for ds in ("cifar10", "fmnist"):
+        for fam, layers in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0",
+                                     "hidden_blocks.2.0", "head"]),
+                            ("vgg11", ["features.0", "features.4", "features.8",
+                                       "features.11", "features.15", "features.18",
+                                       "features.22", "features.25",
+                                       "classifier.0", "classifier.4"])):
+            for rung in ("naive", "stab"):
+                rid = ("m6_b158_naive" if rung == "naive" else "m7_b158_stabilized") \
+                    if fam == "mlp" else \
+                    ("v6_b158_naive" if rung == "naive" else "v7_b158_stabilized")
+                for seed in (42, 137, 256, 512, 1024):
+                    curve = []
+                    for ep in range(0, 61, 5):
+                        f = 1.0 - 0.10 * (1 - np.exp(-ep / 12.0))
+                        f += float(rng.normal(0, 0.002))
+                        curve.append({"epoch": ep,
+                                      "occupancy": 0.70 * f,
+                                      "null_occupancy": 0.70 * 1.0,
+                                      "collapse_ratio": f,
+                                      "delta_H_struct": 2.2 * (1 - np.exp(-ep / 10.0)),
+                                      "flip_rate": 0.003 * float(np.exp(-ep / 25.0))})
+                    runs.append({"dataset": ds, "family": fam, "run_id": rid,
+                                 "seed": seed,
+                                 "layers": [layer(n, 40000, seed + i)
+                                            for i, n in enumerate(layers)],
+                                 "curve": curve})
+    _dump(os.path.join(root, "multiseed_telemetry.json"),
+          {"kind": "telemetry", "runs": runs})
+
+    hist = []
+    for wave, scale in (("empirical", 1.0), ("null", 0.55)):
+        for rank in range(1, 61):
+            hist.append({"wave": wave, "rank": rank,
+                         "mass": float(scale * 0.6 / rank ** 1.1)})
+    gallery = []
+    for i, gid in enumerate((9841, 1234, 4357, 19681, 5461, 0, 3280, 9840)):
+        gallery.append({"orbit_id": gid, "share": float(0.10 / (i + 1)),
+                        "grid": decode_pattern(gid).tolist()})
+    _dump(os.path.join(root, "orbit_hist.json"),
+          {"kind": "orbits", "orbit_hist": hist, "top_orbits": gallery,
+           "protocol": {"null_definition": "per-filter multiset permuted over the "
+                                           "nine cells, independently per slice"}})
+
+    spec, hess = [], []
+    for i, name in enumerate(("features.0", "features.4", "features.8",
+                              "features.15", "features.22")):
+        for ep in range(0, 41, 5):
+            spec.append({"layer": name, "epoch": ep,
+                         "erank": float(40 + 20 * i * 0.2 + 10 * np.exp(-ep / 15.0)),
+                         "flip_rate": float(0.003 * np.exp(-ep / 20.0))})
+            hess.append({"layer": name, "epoch": ep,
+                         "top_eigenvalue": float(3.0 + 6.0 * i + 4 * np.exp(-ep / 12.0))})
+    _dump(os.path.join(root, "spectral_probe.json"),
+          {"kind": "spectral", "records": spec})
+    _dump(os.path.join(root, "hessian_probe.json"),
+          {"kind": "hessian", "records": hess})
+
+    plast = []
+    for method, base, rec in (("b158_naive_mlp", 0.62, 0.11),
+                              ("b158_naive_conv", 0.78, 0.07),
+                              ("b158_stab_conv", 0.83, 0.19),
+                              ("fp32_mlp", 0.64, 0.34),
+                              ("fp32_conv", 0.86, 0.41)):
+        fam = "mlp" if "mlp" in method else "vgg11"
+        for seed in (42, 137, 256, 512, 1024):
+            r = np.random.default_rng(seed)
+            plast.append({"method": method, "family": fam,
+                          "adapt_acc": float(base + r.normal(0, 0.01)),
+                          "flip_recovery": float(rec + r.normal(0, 0.01))})
+    _dump(os.path.join(root, "plasticity_probe.json"),
+          {"kind": "plasticity", "records": plast})
+
+    kern = []
+    for impl, mul in (("packed_ternary", 1.0), ("fp16_cublas", 1.35 * 32 / 32),
+                      ("fp32_cublas", 2.6)):
+        for collapse in (0.0, 0.25, 0.5, 0.75, 0.9):
+            for batch in (1, 8, 32, 128, 512):
+                lat = 12.0 * mul * (1.0 + batch / 64.0) * (1.35 - 0.5 * collapse)
+                kern.append({"impl": impl, "batch": batch, "collapse_rate": collapse,
+                             "latency_us": float(lat),
+                             "footprint_mb": float(1.21 * mul / 1.2)})
+    _dump(os.path.join(root, "kernels", "bench.json"),
+          {"kind": "kernels", "device": "synthetic RTX 4060 Laptop sm_89",
+           "results": kern})
+
+    _dump(os.path.join(root, "falsification.json"),
+          {"kind": "falsification",
+           "records": [{"control": "shuffled_weight", "prediction": "occupancy preserved",
+                        "verdict": "holds"},
+                       {"control": "sparsity_only", "prediction": "collapse vanishes",
+                        "verdict": "holds"},
+                       {"control": "seed_spread", "prediction": "sign consistent",
+                        "verdict": "holds"},
+                       {"control": "quantizer_reload", "prediction": "bit identical",
+                        "verdict": "holds"}]})
+
+
+def _dump(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump(obj, fh, indent=1)
+
+
+def self_test():
+    """Run the whole pipeline against synthetic receipts and assert completeness."""
+    import tempfile
+    root = tempfile.mkdtemp(prefix="tc-receipts-")
+    out = tempfile.mkdtemp(prefix="tc-paper-out-")
+    write_synthetic_receipts(root)
+    set_outputs(out)
+    rc = Receipts([root])
+    trajs, n_phase2, n_committed = all_trajectories(rc)
+    acc, acc_src = accuracy_matrix()
+    ms_acc, ms_src = multiseed_accuracy(rc)
+    fig1_collapse_over_training(rc, trajs)
+    fig2_orbits(rc, trajs)
+    fig3_spectral(rc, trajs)
+    fig4_plasticity(rc)
+    fig5_kernels(rc)
+    tele_runs, _ = telemetry_layers(rc)
+    collapse_rows = table_collapse(rc, trajs)
+    table_main_results(acc, acc_src, ms_acc, ms_src)
+    table_ladder(acc, acc_src)
+    table_kernels(rc)
+    table_falsification(rc)
+    ctx = build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs)
+    write_macros(ctx)
+    write_provenance(rc, trajs, [])
+    pending = [m for m in MISSING]
+    missing_macros = [k for k, v in ctx.items() if str(v).strip() == "MISSING"]
+    print(f"\nself-test receipts: {root}")
+    print(f"self-test output:   {out}")
+    print(f"trajectories: {n_phase2} from receipts, {n_committed} backfill")
+    print(f"seeds: {ctx.get('nSeedsAll')} ({ctx.get('seedList')})")
+    if pending:
+        print("undrawn panels:")
+        for f, p, r in pending:
+            print(f"  {f} / {p}: {r}")
+    if missing_macros:
+        print("macros without a receipt: " + ", ".join(missing_macros))
+    if pending or missing_macros:
+        print("\nSELF-TEST FAILED")
+        return 1
+    print("\nSELF-TEST PASSED: every panel and macro resolved from receipts")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1788,8 +1979,16 @@ def main(argv=None):
                     help="exit nonzero if any figure panel lacks a receipt")
     ap.add_argument("--dump", action="store_true", help="print the receipt index and exit")
     ap.add_argument("--only", default="", help="comma list of figures, e.g. fig1,fig3")
+    ap.add_argument("--self-test", action="store_true",
+                    help="run the pipeline against synthetic receipts and exit")
+    ap.add_argument("--outdir", default="",
+                    help="write figures and generated files under this root")
     args = ap.parse_args(argv)
 
+    if args.self_test:
+        return self_test()
+    if args.outdir:
+        set_outputs(args.outdir)
     os.makedirs(FIGDIR, exist_ok=True)
     os.makedirs(TABDIR, exist_ok=True)
     rc = Receipts([args.receipts])

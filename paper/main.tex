@@ -345,9 +345,10 @@ weights and peak training memory.}
 \end{table}
 
 \paragraph{Seeds and cost.}
-The headline comparison uses \nSeedsAll{} seeds per configuration
-(\seedList), giving a mean and a run-to-run interval rather than a single
-point. Training ran on one NVIDIA GeForce RTX 4060 Laptop GPU (8\,GB, sm\_89)
+The collapse analysis covers \nSeedsAll{} seeds per configuration
+(\seedList) and the accuracy table averages over \nSeedsAcc{} seeds
+(\seedListAcc), so every headline number carries either a run-to-run interval
+or an explicit statement of how many runs stand behind it. Training ran on one NVIDIA GeForce RTX 4060 Laptop GPU (8\,GB, sm\_89)
 under a single-process lock; the telemetry analysis is CPU only and reloads each
 checkpoint, so every occupancy number is recomputable from saved weights without
 retraining. A checkpoint is preserved per run, and the persistence of the
