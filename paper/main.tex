@@ -575,40 +575,58 @@ both.}
 
 A collapsed layer is a layer with a small pattern vocabulary. That is an
 opportunity for a packed ternary kernel: if a small set of $3\times3$ patterns
-covers most of the mass, a kernel can trade a general purpose ternary
-multiply-accumulate for table lookups or precomputed per-pattern partial sums,
-and the packing overhead is amortized over repeated patterns.
-Figure~\ref{fig:kernels} measures whether that trade pays on an RTX 4060 Laptop
-(sm\_89, no tensor cores for ternary arithmetic).
+covers most of the mass, a kernel can replace the general per-output-channel
+contraction with one tap reduction per unique code, and the packing overhead is
+amortized over the repeated patterns. Figure~\ref{fig:kernels} measures whether
+that trade pays on an RTX 4060 Laptop (sm\_89) against the Tensor Core paths that
+cuBLAS and cuDNN dispatch to.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig5_kernel_performance.pdf}
 \caption{Packed and collapsed ternary kernels on sm\_89. (a) Latency against
-batch size for the heaviest measured layer, packed ternary paths against the
-FP32, FP16 and bfloat16 baselines that dispatch to Tensor Cores. (b) Weight
-footprint of the same layer, 2 bits per weight for the packed paths against 16
-and 32 for the baselines. (c) Break-even crossover: dense packed ternary latency
-divided by the grouped codebook path as a function of the collapse ratio, so
-values above one favour the grouped path; dotted verticals mark the measured
-crossover points.}
+batch size for the heaviest measured convolutional layer, the packed ternary
+path against the FP32, FP16 and bfloat16 baselines. (b) Weight footprint of the
+same layer. (c) Break-even crossover: dense packed ternary latency divided by
+the grouped codebook path as a function of the collapse ratio, so values above
+one favour the grouped path; dotted verticals mark measured crossover points.}
 \label{fig:kernels}
 \end{figure}
 
 \begin{table}[t]
 \centering\small
-\caption{Packed ternary kernel benchmark on sm\_89, one row per measured
-configuration. Generated from the kernel receipt.}
+\caption{Measured kernel configurations on sm\_89. Latency is the median over
+timed repetitions, footprint is the stored weight bytes, and bits per parameter
+includes packing padding. Generated from the kernel latency receipt.}
 \label{tab:kernels}
 \IfFileExists{generated/tables/kernel_bench.tex}{\input{generated/tables/kernel_bench.tex}}{\textit{receipt pending}}
 \end{table}
 
-Three findings, stated with their limits. First, packing ternary weights reduces
-the weight footprint by construction, \memorySummary. Second, latency is a
-different question from footprint: \latencySummary. Third, the crossover is real
-but bounded. Against FP16 on tensor cores the packed path
-\crossoverSummary. We report the negative side of that boundary explicitly
-rather than quoting the favourable batch sizes alone.
+\paragraph{Footprint is a real win.}
+Storing a trit in two bits is arithmetic, and the measurement agrees:
+\memorySummary. This part of the case is not in doubt, and it is what a
+deployment would notice first, because the weight table moves eight times fewer
+bytes from memory per inference and the same \nPatterns{} pattern space is
+addressable with a byte-aligned row layout.
+
+\paragraph{Latency is not.}
+Wall latency says the opposite, and we report it as measured:
+\latencySummary. The measured weight bandwidth explains why. The packed path
+streams \bwTernary{} GB/s against \bwFp{} GB/s for the FP16 baseline, so at
+these shapes the kernel is not bandwidth-bound at all: the in-register unpack
+and the Triton-generated reduction, not the weight traffic, set the time. A
+2-bit representation only buys latency where the kernel is limited by how fast
+weights arrive, and on this GPU at these layer sizes it is not.
+
+\paragraph{Where the crossover actually is.}
+The grouped codebook path is the one that exploits collapse directly, replacing
+the per-output-channel tap reduction with one reduction per unique code.
+\crossoverSummary. The measured break-even collapse ratio is what a layer would
+have to reach for the grouped path to pay, and Section~\ref{sec:results} reports
+where real layers sit relative to it. We state the boundary both ways, because
+the honest conclusion is conditional: packed ternary arithmetic is a memory
+story on this hardware, and a latency story only inside the narrow regime where
+the cache and the unpack cost are amortized.
 
 \section{Falsification audit}
 \label{sec:falsification}

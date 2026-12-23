@@ -46,6 +46,8 @@ import math
 import os
 import sys
 
+import re
+
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -904,11 +906,6 @@ def _layer_order(name):
     return (str(name).split(".")[0], digits)
 
 
-def _short_layer(name):
-    parts = str(name).split(".")
-    return ".".join(parts[-2:]) if len(parts) > 2 else str(name)
-
-
 def _draw_filter(ax, card):
     """One 3x3 ternary filter card, red positive, blue negative, white zero."""
     from matplotlib.colors import ListedColormap
@@ -1184,17 +1181,35 @@ def fig4_plasticity(rc):
 # --------------------------------------------------------------------------
 # Figure 5: packed ternary kernel performance
 # --------------------------------------------------------------------------
+IMPL_COLOUR = (
+    ("grouped", "#E69F00"),
+    ("int8", "#8C564B"),
+    ("skipzero", "#9467BD"),
+    ("ternary", "#CC79A7"),
+    ("packed", "#CC79A7"),
+    ("triton", "#CC79A7"),
+    ("bf16", "#17BECF"),
+    ("fp16", "#0072B2"),
+    ("half", "#0072B2"),
+    ("fp32", "#555555"),
+    ("float", "#555555"),
+)
+
+
 def _impl_colour(name):
     low = str(name).lower()
-    if "grouped" in low:
-        return C_ACCENT
-    if "ternary" in low or "packed" in low or "triton" in low:
-        return C_TERNARY
-    if "fp16" in low or "bf16" in low or "half" in low:
-        return C_CIFAR
-    if "fp32" in low or "float" in low:
-        return C_FP32
-    return C_STAB
+    for key, col in IMPL_COLOUR:
+        if key in low:
+            return col
+    return "#009E73"
+
+
+def _impl_style(name):
+    """Dotted for a compiled baseline, dashed for a direct one, solid for ternary."""
+    low = str(name).lower()
+    if "compile" in low:
+        return ":"
+    return "-" if _is_ternary(name) else "--"
 
 
 def _is_ternary(impl):
@@ -1232,15 +1247,43 @@ def _kernel_records(rc):
                     mem = wb / 1e6
             col = fget(r, ("collapse_ratio", "collapse_rate", "collapse", "cr"), float, None)
             case = str(r.get("case_id") or "")
-            layer = case.split("/")[1] if case.count("/") >= 2 else None
+            layer = _case_layer(case)
             out.append({"impl": str(impl), "batch": batch, "lat_us": lat, "mem_mb": mem,
                         "collapse": col, "family": str(r.get("family") or ""),
                         "layer": layer, "case": case,
-                        "bits": fget(r, ("bits_per_param",), float, None)})
+                        "bits": fget(r, ("bits_per_param",), float, None),
+                        "gbps": fget(r, ("weight_gbps",), float, None)})
             added = True
         if added:
             notes.append(entry["rel"])
     return out, notes
+
+
+def _case_layer(case_id):
+    """Layer identifier inside a bench case id such as conv/cifar10/features.4/B16."""
+    m = re.match(r"^[A-Za-z0-9]+/(.+?)/B(\d+)$", str(case_id))
+    return m.group(1) if m else None
+
+
+def _short_layer(name):
+    parts = str(name).split("/")
+    return parts[-1] if parts else str(name)
+
+
+def _kernel_case(recs):
+    """The convolutional case with the largest weight footprint, else the heaviest."""
+    timed = [r for r in recs if r.get("lat_us") and r.get("batch")]
+    pool = timed or recs
+    best = None
+    for r in pool:
+        key = (r.get("family"), r.get("layer"))
+        same = [x for x in pool if (x.get("family"), x.get("layer")) == key]
+        conv = 1 if any(k in str(r.get("family")).lower() for k in ("conv", "2d")) else 0
+        mem = max((x["mem_mb"] or 0.0) for x in same)
+        score = (conv, mem)
+        if best is None or score > best[0]:
+            best = (score, key)
+    return best[1] if best else None
 
 
 def _crossover_points(rc):
@@ -1279,19 +1322,8 @@ def fig5_kernels(rc):
     cross, cross_src = _crossover_points(rc)
     fig, axes = plt.subplots(1, 3, figsize=(7.6, 2.9))
 
-    # representative case: the heaviest layer that has the most kernels measured
-    case = None
+    case = _kernel_case(recs)
     timed = [r for r in recs if r["lat_us"] and r["batch"]]
-    if timed:
-        best = None
-        for r in timed:
-            key = (r["family"], r["layer"])
-            n = len({(x["impl"], x["batch"]) for x in timed
-                     if (x["family"], x["layer"]) == key})
-            if best is None or n > best[0]:
-                best = (n, key)
-        if best:
-            case = best[1]
 
     ax = axes[0]
     rows = [r for r in timed if case and (r["family"], r["layer"]) == case]
@@ -1303,7 +1335,7 @@ def fig5_kernels(rc):
             items.sort(key=lambda r: r["batch"])
             ax.plot([r["batch"] for r in items], [r["lat_us"] for r in items],
                     marker="o", markersize=3, lw=1.2, color=_impl_colour(impl),
-                    ls="-" if _is_ternary(impl) else "--", label=impl)
+                    ls=_impl_style(impl), label=impl)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")
         ax.set_xlabel("batch size")
@@ -1732,7 +1764,7 @@ REQUIRED_MACROS = (
     "erankVggCifarFp", "erankVggCifarNaive", "erankGapCifar", "erankGapFmn",
     # generated sentences
     "hessSummary", "plasticitySummary", "memorySummary", "latencySummary",
-    "crossoverSummary", "falsificationSummary",
+    "crossoverSummary", "falsificationSummary", "bwTernary", "bwFp",
 )
 
 def burnside_counts():
@@ -1838,7 +1870,9 @@ def summary_plasticity(rc):
 
 def summary_memory(rc):
     recs, _ = _kernel_records(rc)
-    mem = [r for r in recs if r["mem_mb"]]
+    case = _kernel_case(recs)
+    mem = [r for r in recs if r["mem_mb"] and case and
+           (r["family"], r["layer"]) == case]
     if not mem:
         return PENDING
 
@@ -1860,7 +1894,9 @@ def summary_memory(rc):
 
 def summary_latency(rc):
     recs, _ = _kernel_records(rc)
-    timed = [r for r in recs if r["lat_us"] and r["batch"]]
+    case = _kernel_case(recs)
+    timed = [r for r in recs if r["lat_us"] and r["batch"] and case and
+             (r["family"], r["layer"]) == case]
     if not timed:
         return PENDING
     big = max(timed, key=lambda r: r["batch"])
@@ -1873,9 +1909,28 @@ def summary_latency(rc):
                 f"\\texttt{{{tex(big['impl'])}}} at ${big['lat_us']:.1f}$ $\\mu$s")
     t = min(r["lat_us"] for r in tern)
     f = min(r["lat_us"] for r in ref)
-    verdict = "faster" if t < f else "slower"
-    return (f"at batch {int(big['batch'])} the packed path takes ${t:.1f}$ us against "
-            f"${f:.1f}$ us for FP16, so it is ${f / t:.2f}\\times$ {verdict}")
+    ratio = f / t
+    units = "$\\mu$s"
+    if ratio >= 1.0:
+        return (f"at batch {int(big['batch'])} the packed path takes ${t:.1f}$ {units} "
+                f"against ${f:.1f}$ {units} for FP16, so it is ${ratio:.2f}\\times$ faster")
+    return (f"at batch {int(big['batch'])} the packed path takes ${t:.1f}$ {units} "
+            f"against ${f:.1f}$ {units} for FP16, so it is ${1 / ratio:.2f}\\times$ slower")
+
+
+def summary_bandwidth(rc):
+    """Achieved weight bandwidth for the packed path and its FP16 reference."""
+    recs, _ = _kernel_records(rc)
+    case = _kernel_case(recs)
+    sub = [r for r in recs if case and (r["family"], r["layer"]) == case]
+    if not sub:
+        return PENDING, PENDING
+    def best(pred):
+        vals = [r.get("gbps") for r in sub if pred(r["impl"]) and r.get("gbps")]
+        return max(vals) if vals else None
+    tern = best(_is_ternary)
+    ref = best(lambda n: "fp16" in str(n).lower() or "bf16" in str(n).lower())
+    return (tern, ref)
 
 
 def summary_crossover(rc):
@@ -2107,6 +2162,11 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     ctx["plasticitySummary"] = summary_plasticity(rc)
     ctx["memorySummary"] = summary_memory(rc)
     ctx["latencySummary"] = summary_latency(rc)
+    bw_tern, bw_ref = summary_bandwidth(rc)
+    if isinstance(bw_tern, (int, float)):
+        ctx["bwTernary"] = fnum(bw_tern, ".1f")
+    if isinstance(bw_ref, (int, float)):
+        ctx["bwFp"] = fnum(bw_ref, ".1f")
     ctx["crossoverSummary"] = summary_crossover(rc)
     ctx["falsificationSummary"] = summary_falsification(rc)
     for name in REQUIRED_MACROS:
