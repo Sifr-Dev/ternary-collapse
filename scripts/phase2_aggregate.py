@@ -240,10 +240,11 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
                                "paired_diffs": diffs})
         claims.append(claim(
             "C2_naive_more_collapse_than_stabilized",
-            "The naive b1.58 arm collapses more than the stabilized arm "
-            "(collapse_ratio lower), same seeds.",
+            "The naive b1.58 arm collapses more than the stabilized arm, so its "
+            "collapse_ratio is lower, same seeds.",
             "weighted_collapse_ratio, paired by seed",
-            "gt", groups, "artifacts/phase2/multiseed_telemetry.json"))
+            "lt", groups, "artifacts/phase2/multiseed_telemetry.json",
+            "More collapse means a lower unique/E_U_null ratio, hence the lt direction."))
 
         # C3/C4: accuracy cost of quantization and its recovery.
         series_acc = telemetry_series(tel, "best_val_acc")
@@ -307,6 +308,35 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
             "gt", groups, "artifacts/phase2/permutation_null.json",
             "Per-layer one-sided permutation p-values are in the receipt; the column shown "
             "is the largest per-layer p across the run's layers, the conservative summary."))
+
+        # C6b: the same enrichment test for the D4 x Z2 group.
+        series_r2, series_p2 = {}, {}
+        for rec in perm.get("runs", []):
+            key = f"{rec['dataset']}|{rec['family']}|{rec['run_id']}|{primary_mode}"
+            lay = rec.get("layers", {})
+            vals_r, vals_p = [], []
+            for _ln, modes in lay.items():
+                blk = modes.get(primary_mode) or {}
+                if "d4z2_enrichment_ratio" in blk:
+                    vals_r.append(blk["d4z2_enrichment_ratio"])
+                    vals_p.append(blk["d4z2_perm_p_value"])
+            if vals_r:
+                series_r2.setdefault(key, {})[rec["seed"]] = float(np.mean(vals_r))
+                series_p2.setdefault(key, {})[rec["seed"]] = float(max(vals_p))
+        groups = []
+        for key in sorted(series_r2):
+            groups.append({"label": key, "values": list(series_r2[key].values()),
+                           "extra": {"max_layer_p_over_seeds": max(series_p2[key].values())}})
+        if groups:
+            claims.append(claim(
+                f"C6b_d4z2_enrichment_vs_spatial_permutation ({primary_mode} null)",
+                "Orbit concentration also beats the spatial-permutation null when sign "
+                "inversion is quotiented out (D4 x Z2), so the effect is not an artefact of "
+                "sign balance inside the filters.",
+                "mean over layers of the D4xZ2 enrichment ratio",
+                "gt", groups, "artifacts/phase2/permutation_null.json",
+                "R = mean(U_null) / U_obs per layer, averaged over the run's layers; the "
+                "column shown is the largest per-layer permutation p."))
 
     # C7: weights spectra, ternary against FP32.
     if spec:
@@ -457,13 +487,17 @@ def render(sb: dict) -> str:
 
 
 def main(argv=None) -> int:
+    global ART
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--artifacts", default=ART,
+                    help="directory holding the receipts to aggregate")
     ap.add_argument("--out-json", default=os.path.join(ART, "scoreboard.json"))
     ap.add_argument("--out-md", default=os.path.join(ART, "scoreboard.md"))
     ap.add_argument("--allow-missing", action="store_true",
                     help="write the scoreboard even when some receipts are absent")
     args = ap.parse_args(argv)
+    ART = os.path.abspath(args.artifacts)
 
     tel = load("multiseed_telemetry.json")
     perm = load("permutation_null.json")

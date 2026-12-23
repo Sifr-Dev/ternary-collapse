@@ -64,3 +64,65 @@ def test_cohens_dz_and_hedges_g():
     assert np.isclose(dz, d.mean() / d.std(ddof=1))
     g = agg.hedges_g([1.0, 1.2, 1.4, 1.6], [0.0, 0.2, 0.4, 0.6])
     assert g is not None and g > 1.0
+
+
+def _synthetic_receipts(tmp_path):
+    # Known-answer receipts: naive arm 0.04 less accurate than FP32 and 0.03
+    # less than stabilized, excess collapse 0.12, ternary erank 120 lower.
+    import json
+    rng = np.random.default_rng(0)
+    seeds = [42, 137, 256, 512, 1024]
+    arms = {"mlp": {"fp32": "m5_aug_smooth_fp32_peak", "naive": "m6_b158_naive",
+                    "stab": "m7_b158_stabilized"}}
+    per_run = {}
+    for arm, run in arms["mlp"].items():
+        acc = {"fp32": 0.90, "naive": 0.86, "stab": 0.89}[arm]
+        per_run[f"cifar10|mlp|{run}"] = {
+            "seeds": seeds,
+            "best_val_acc": {"values": [acc + float(rng.normal(0, 0.002)) for _ in seeds]},
+            "weighted_excess_collapse": {"values": [0.12 + float(rng.normal(0, 0.005))
+                                                    for _ in seeds]},
+            "weighted_collapse_ratio": {
+                "values": [{"naive": 0.80, "stab": 0.93, "fp32": 0.99}[arm]
+                           + float(rng.normal(0, 0.005)) for _ in seeds]},
+        }
+    json.dump({"cross_seed": {"per_run": per_run}},
+              open(tmp_path / "multiseed_telemetry.json", "w"))
+
+    runs = []
+    for arm in ("naive", "stab"):
+        for s in seeds:
+            runs.append({"dataset": "cifar10", "family": "mlp", "run_id": arms["mlp"][arm],
+                         "seed": s, "aggregate": {"primary_null_mode": "filter",
+                                                  "weighted_d4_enrichment_ratio": 2.4,
+                                                  "max_layer_p": 0.002},
+                         "layers": {"L0": {"filter": {"d4z2_enrichment_ratio": 2.9,
+                                                      "d4z2_perm_p_value": 0.002}}}})
+    json.dump({"runs": runs}, open(tmp_path / "permutation_null.json", "w"))
+
+    sruns = []
+    for arm, run in arms["mlp"].items():
+        for s in seeds:
+            er = 300.0 if arm == "naive" else 420.0
+            sruns.append({"dataset": "cifar10", "family": "mlp", "run_id": run, "seed": s,
+                          "snapshots": {"final": {"weights": {"w": {"erank": er}}}}})
+    json.dump({"runs": sruns}, open(tmp_path / "spectral.json", "w"))
+    return tmp_path
+
+
+def test_claim_directions_end_to_end(tmp_path):
+    import pytest
+    pytest.importorskip("scipy")
+    art = _synthetic_receipts(tmp_path)
+    out = art / "sb.json"
+    assert agg.main(["--artifacts", str(art), "--allow-missing",
+                     "--out-json", str(out), "--out-md", str(art / "sb.md")]) == 0
+    import json
+    sb = json.load(open(out))
+    by = {c["id"]: c for c in sb["claims"]}
+    assert by["C1_excess_collapse_vs_sparsity_null"]["verdict"] == "survives"
+    assert by["C2_naive_more_collapse_than_stabilized"]["verdict"] == "survives"
+    assert by["C3_naive_accuracy_cost"]["verdict"] == "survives"
+    assert by["C4_stabilized_recovers_accuracy"]["verdict"] == "survives"
+    assert by["C7_ternary_weights_lower_effective_rank"]["verdict"] == "survives"
+    assert by["C6_d4_enrichment_vs_spatial_permutation (filter null)"]["verdict"] == "survives"
