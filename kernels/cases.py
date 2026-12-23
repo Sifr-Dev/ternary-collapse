@@ -113,6 +113,7 @@ def real_ternary_layers(dataset: str, family: str, scale_mode: str = "absmean") 
         for pattern in (
             os.path.join(root, "results", "phase2_core", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
             os.path.join(root, "results", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
+            os.path.join(root, "artifacts", "phase2", "**", "*b158*", "seed_*", "checkpoints", "last.pt"),
         ):
             paths.extend(sorted(glob.glob(pattern)))
     out = []
