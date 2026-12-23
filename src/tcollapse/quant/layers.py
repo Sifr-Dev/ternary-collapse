@@ -37,8 +37,16 @@ class RMSNorm2d(nn.Module):
 
 class _QuantMixin:
     def _init_quant_buffers(self, weight_shape):
-        self.register_buffer("prev_q", torch.zeros(weight_shape, dtype=torch.int8), persistent=False)
-        self.register_buffer("_prev_q_initialized", torch.tensor(False), persistent=False)
+        # prev_q / _prev_q_initialized are registered PERSISTENT so they are
+        # part of state_dict and survive a checkpoint round-trip: a stabilized
+        # (hysteresis) layer reloaded from a checkpoint reproduces its
+        # training-time quantized filters bit-for-bit. (Pre-fix checkpoints,
+        # e.g. the committed seed-42 runs, lack these keys; loaders that must
+        # accept them should treat exactly these two per-layer keys as the
+        # only allowed missing entries and fall back to the standard
+        # quantizer, which is what a reload without prev_q does.)
+        self.register_buffer("prev_q", torch.zeros(weight_shape, dtype=torch.int8), persistent=True)
+        self.register_buffer("_prev_q_initialized", torch.tensor(False), persistent=True)
 
     def _effective_weight(self):
         W = self.weight

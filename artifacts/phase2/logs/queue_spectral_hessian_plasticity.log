@@ -1,0 +1,20 @@
+[queue] falsification pid gone at 2026-12-23T21:31:09Z
+[queue] stage=spectral start 2026-12-23T21:31:09Z
+exit=1 log=artifacts/phase2/logs/spectral.log
+    flat = a.reshape(a.shape[0], -1).numpy()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: can't convert cuda:0 device type tensor to numpy. Use Tensor.cpu() to copy the tensor to host memory first.
+[queue] stage=spectral done 2026-12-23T21:31:26Z
+[queue] stage=hessian start 2026-12-23T21:31:26Z
+exit=0 log=artifacts/phase2/logs/hessian.log
+  fmnist/vgg11/v6_b158_naive/seed_42: lambda_max=458.546 trace/param=2.548e-04 (9.2s, peak=2156MB)
+  fmnist/vgg11/v7_b158_stabilized/seed_42: lambda_max=58.348 trace/param=1.665e-05 (11.2s, peak=2657MB)
+wrote /home/sifr/ternary-collapse/artifacts/phase2/hessian.json
+[queue] stage=hessian done 2026-12-23T21:32:45Z
+[queue] stage=plasticity start 2026-12-23T21:32:45Z
+exit=0 log=artifacts/phase2/logs/plasticity.log
+  fmnist/vgg11/v7_b158_stabilized/seed_42 subset5: static=0.9424 retention=0.4696 task_acc=0.9392 flip=0.1339 drift=0.4157 (30s)
+  fmnist/vgg11/v7_b158_stabilized/seed_42 noise: static=0.9424 retention=0.8713 task_acc=0.9069 flip=0.1856 drift=0.6574 (65s)
+wrote /home/sifr/ternary-collapse/artifacts/phase2/plasticity.json
+[queue] stage=plasticity done 2026-12-23T21:54:09Z
+[queue] ALL DONE 2026-12-23T21:54:09Z

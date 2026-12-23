@@ -1,0 +1,45 @@
+# Phase 2 test/parity status receipt
+# generated: 2026-12-22T08:23:25+02:00
+# host: mobilis
+# python: Python 3.12.16
+# torch: 2.6.0+cu124 cuda True NVIDIA GeForce RTX 4060 Laptop GPU
+# git: 25e0802 branch phase2-release
+# command: uv run pytest -v
+---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/sifr/ternary-collapse/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/sifr/ternary-collapse
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.15.1
+collecting ... collected 20 items
+
+tests/test_bijection_d4.py::test_exhaustive_encode_decode_invertible PASSED [  5%]
+tests/test_bijection_d4.py::test_burnside_unique_counts PASSED           [ 10%]
+tests/test_bijection_d4.py::test_d4_orbit_invariance_all_transforms PASSED [ 15%]
+tests/test_bijection_d4.py::test_d4z2_sign_flip_invariance PASSED        [ 20%]
+tests/test_bijection_d4.py::test_encode_flat9_matches_kernels PASSED     [ 25%]
+tests/test_null_model.py::test_null_sparse_regime_matches_mc PASSED      [ 30%]
+tests/test_null_model.py::test_null_dense_regime_matches_mc PASSED       [ 35%]
+tests/test_null_model.py::test_null_edge_cases PASSED                    [ 40%]
+tests/test_prev_q_persistence.py::test_buffers_are_in_state_dict PASSED  [ 45%]
+tests/test_prev_q_persistence.py::test_reload_preserves_prev_q_and_quantized_weights_bit_for_bit PASSED [ 50%]
+tests/test_prev_q_persistence.py::test_reload_preserves_filter_occupancy_and_forward PASSED [ 55%]
+tests/test_prev_q_persistence.py::test_bitlinear_variant_roundtrip PASSED [ 60%]
+tests/test_prev_q_persistence.py::test_prefix_checkpoint_without_buffers_falls_back_to_standard PASSED [ 65%]
+tests/test_quant_ste.py::test_ste_gradients_all_scale_modes PASSED       [ 70%]
+tests/test_quant_ste.py::test_per_channel_conv_gradients PASSED          [ 75%]
+tests/test_quant_ste.py::test_all_zero_weight_no_nan PASSED              [ 80%]
+tests/test_quant_ste.py::test_hysteresis_blocks_sub_delta_and_flips_beyond PASSED [ 85%]
+tests/test_quant_ste.py::test_hysteresis_layer_eval_does_not_mutate PASSED [ 90%]
+tests/test_quant_ste.py::test_hysteresis_layer_train_mutates_and_get_quantized_is_pure PASSED [ 95%]
+tests/test_quant_ste.py::test_rmsnorm2d_reduces_over_channel_dim PASSED  [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61
+  /home/sifr/ternary-collapse/.venv/lib/python3.12/site-packages/torch/cuda/__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 20 passed, 1 warning in 2.19s =========================
