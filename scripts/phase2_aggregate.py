@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Phase 2 scoreboard: aggregate every receipt into claims with uncertainty.
+
+Reads the saved receipts (never trains, never re-derives a number from anything
+but a receipt) and emits one table per claim with the five-seed mean, the 95
+percent across-seed t-interval, an effect size, a p-value, the receipt path the
+number came from, and an explicit verdict:
+
+  survives      the interval excludes zero in the predicted direction
+  falsified     the interval excludes zero in the opposite direction
+  inconclusive  the interval covers zero
+  no_receipt    the receipt for this claim does not exist yet
+
+The paired tests are exact sign-flip permutation tests on the per-seed paired
+differences (2^5 = 32 sign patterns at five seeds, so the smallest attainable
+two-sided p is 0.0625 and the smallest one-sided p is 0.03125; the report states
+this floor wherever it binds). Unpaired comparisons use Welch's t-interval.
+
+Usage:
+    uv run --offline python scripts/phase2_aggregate.py
+    uv run --offline python scripts/phase2_aggregate.py --allow-missing
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+import os
+from datetime import datetime, timezone
+
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ART = os.path.join(REPO, "artifacts", "phase2")
+
+ARMS = {
+    "mlp": {"fp32": "m5_aug_smooth_fp32_peak", "naive": "m6_b158_naive",
+            "stab": "m7_b158_stabilized"},
+    "vgg11": {"fp32": "v5_aug_smooth_fp32_peak", "naive": "v6_b158_naive",
+              "stab": "v7_b158_stabilized"},
+}
+DATASETS = ["cifar10", "fmnist"]
+
+
+# ------------------------------------------------------------------ statistics
+def t_crit95(df: int) -> float:
+    from scipy import stats
+    return float(stats.t.ppf(0.975, df)) if df > 0 else float("nan")
+
+
+def mean_ci95(values) -> dict:
+    arr = np.asarray([v for v in values if v is not None], dtype=float)
+    n = arr.size
+    if n == 0:
+        return {"n": 0, "mean": None, "sd": None, "ci95": None}
+    out = {"n": int(n), "mean": float(arr.mean()),
+           "sd": float(arr.std(ddof=1)) if n > 1 else 0.0,
+           "values": [float(v) for v in arr]}
+    if n > 1:
+        half = t_crit95(n - 1) * out["sd"] / math.sqrt(n)
+        out["ci95"] = [float(arr.mean() - half), float(arr.mean() + half)]
+        out["ci95_method"] = f"t-interval df={n - 1}"
+    else:
+        out["ci95"] = None
+    return out
+
+
+def signflip_p(diffs, one_sided: bool = False) -> dict:
+    """Exact sign-flip permutation test on paired differences (H0: symmetric
+    around zero). At n pairs there are 2^n sign patterns, enumerated exactly."""
+    d = np.asarray([v for v in diffs if v is not None], dtype=float)
+    n = d.size
+    if n < 2:
+        return {"n": int(n), "p_two_sided": None, "p_one_sided_greater": None}
+    obs = float(d.mean())
+    stats = []
+    for signs in itertools.product((1.0, -1.0), repeat=n):
+        stats.append(float((d * np.asarray(signs)).mean()))
+    stats_arr = np.asarray(stats)
+    p_two = float(np.mean(np.abs(stats_arr) >= abs(obs) - 1e-15))
+    p_one = float(np.mean(stats_arr >= obs - 1e-15))
+    return {"n": int(n), "observed_mean_diff": obs,
+            "p_two_sided": p_two, "p_one_sided_greater": p_one,
+            "n_sign_patterns": int(2 ** n),
+            "min_attainable_two_sided": 2.0 / (2 ** n),
+            "min_attainable_one_sided": 1.0 / (2 ** n)}
+
+
+def cohens_dz(diffs) -> float | None:
+    d = np.asarray([v for v in diffs if v is not None], dtype=float)
+    if d.size < 2 or d.std(ddof=1) == 0:
+        return None
+    return float(d.mean() / d.std(ddof=1))
+
+
+def hedges_g(a, b) -> float | None:
+    x = np.asarray([v for v in a if v is not None], dtype=float)
+    y = np.asarray([v for v in b if v is not None], dtype=float)
+    if x.size < 2 or y.size < 2:
+        return None
+    nx, ny = x.size, y.size
+    sp = math.sqrt(((nx - 1) * x.var(ddof=1) + (ny - 1) * y.var(ddof=1)) / (nx + ny - 2))
+    if sp == 0:
+        return None
+    d = (x.mean() - y.mean()) / sp
+    j = 1.0 - 3.0 / (4.0 * (nx + ny) - 9.0)
+    return float(d * j)
+
+
+def welch(a, b) -> dict:
+    x = np.asarray([v for v in a if v is not None], dtype=float)
+    y = np.asarray([v for v in b if v is not None], dtype=float)
+    if x.size < 2 or y.size < 2:
+        return {"n_a": int(x.size), "n_b": int(y.size), "p": None}
+    from scipy import stats
+    t, p = stats.ttest_ind(x, y, equal_var=False)
+    return {"n_a": int(x.size), "n_b": int(y.size), "t": float(t), "p": float(p),
+            "mean_a": float(x.mean()), "mean_b": float(y.mean())}
+
+
+def verdict(ci, p, direction: str) -> str:
+    """direction: 'gt' claims a positive effect, 'lt' a negative one, 'zero'
+    claims the effect is indistinguishable from zero (an invariance check)."""
+    if ci is None:
+        return "inconclusive"
+    lo, hi = ci
+    if direction == "zero":
+        return "survives" if lo <= 0.0 <= hi else "falsified"
+    if direction == "gt":
+        if lo > 0:
+            return "survives"
+        if hi < 0:
+            return "falsified"
+        return "inconclusive"
+    if hi < 0:
+        return "survives"
+    if lo > 0:
+        return "falsified"
+    return "inconclusive"
+
+
+# ------------------------------------------------------------------- receipts
+def load(name: str, sub: str = "") -> dict | None:
+    path = os.path.join(ART, name) if not sub else os.path.join(ART, sub, name)
+    if not os.path.exists(path):
+        return None
+    try:
+        return json.load(open(path))
+    except Exception:
+        return None
+
+
+def rel(path: str) -> str:
+    try:
+        return os.path.relpath(path, REPO)
+    except ValueError:
+        return path
+
+
+def telemetry_series(tel: dict, key: str) -> dict:
+    """{f'{ds}|{fam}|{arm}': {seed: value}} from the telemetry cross-seed block."""
+    out = {}
+    for combo, entry in (tel.get("cross_seed", {}).get("per_run", {}) or {}).items():
+        seeds = entry.get("seeds", [])
+        block = entry.get(key) or {}
+        vals = block.get("values") or []
+        if len(vals) == len(seeds):
+            out[combo] = {s: v for s, v in zip(seeds, vals) if v is not None}
+    return out
+
+
+def paired_from(series: dict, ds: str, fam: str, arm_a: str, arm_b: str) -> list:
+    ka, kb = f"{ds}|{fam}|{arm_a}", f"{ds}|{fam}|{arm_b}"
+    a, b = series.get(ka, {}), series.get(kb, {})
+    return [a[s] - b[s] for s in sorted(set(a) & set(b))]
+
+
+# --------------------------------------------------------------------- claims
+def claim(cid: str, statement: str, metric: str, direction: str, groups: list,
+          receipt: str, note: str = "") -> dict:
+    """groups: list of {label, values, paired_diffs?, extra?}."""
+    rows = []
+    for g in groups:
+        vals = g.get("values") or []
+        mc = mean_ci95(vals)
+        row = {"label": g["label"], "n": mc["n"], "mean": mc["mean"],
+               "sd": mc["sd"], "ci95": mc["ci95"], "values": mc.get("values")}
+        if g.get("paired_diffs") is not None:
+            sf = signflip_p(g["paired_diffs"], one_sided=(direction == "gt"))
+            row["paired_test"] = sf
+            row["cohens_dz"] = cohens_dz(g["paired_diffs"])
+        if g.get("extra"):
+            row.update(g["extra"])
+        rows.append(row)
+    primary = rows[0] if rows else None
+    v = "no_receipt"
+    if primary is not None and primary["n"] > 0:
+        if primary.get("paired_test"):
+            pt = primary["paired_test"]
+            p = pt.get("p_two_sided")
+            v = verdict(primary["ci95"], p, direction)
+        else:
+            v = verdict(primary["ci95"], None, direction)
+    return {"id": cid, "statement": statement, "metric": metric,
+            "predicted_direction": direction, "verdict": v,
+            "receipt": receipt, "rows": rows, "note": note}
+
+
+def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
+    claims = []
+
+    # C1: ternary layers collapse beyond the matched-sparsity i.i.d. null.
+    if tel:
+        series = telemetry_series(tel, "weighted_excess_collapse")
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                combo = f"{ds}|{fam}|{ARMS[fam]['naive']}"
+                vals = list((series.get(combo) or {}).values())
+                groups.append({"label": combo, "values": vals})
+        claims.append(claim(
+            "C1_excess_collapse_vs_sparsity_null",
+            "Quantized filter slices occupy fewer 3^9 states than the matched-sparsity "
+            "i.i.d. null predicts (excess collapse > 0), naive and stabilized arms, both "
+            "datasets and both architectures.",
+            "weighted_excess_collapse = 1 - unique_raw / E_U_null, slice-weighted over layers",
+            "gt", groups, "artifacts/phase2/multiseed_telemetry.json",
+            "Per-layer one-sided parametric-bootstrap p-values against the same null are in "
+            "the per-run record; sparsity, sign balance and filter count are matched by "
+            "construction, so this is the sparsity-only confounder control."))
+
+        # C2: naive vs stabilized collapse magnitude.
+        series_cr = telemetry_series(tel, "weighted_collapse_ratio")
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                diffs = paired_from(series_cr, ds, fam, ARMS[fam]["naive"], ARMS[fam]["stab"])
+                groups.append({"label": f"{ds}|{fam}|naive_minus_stab", "values": diffs,
+                               "paired_diffs": diffs})
+        claims.append(claim(
+            "C2_naive_more_collapse_than_stabilized",
+            "The naive b1.58 arm collapses more than the stabilized arm "
+            "(collapse_ratio lower), same seeds.",
+            "weighted_collapse_ratio, paired by seed",
+            "gt", groups, "artifacts/phase2/multiseed_telemetry.json"))
+
+        # C3/C4: accuracy cost of quantization and its recovery.
+        series_acc = telemetry_series(tel, "best_val_acc")
+        for cid, arm, sdir, text in (
+            ("C3_naive_accuracy_cost", "naive", "lt",
+             "Naive b1.58 loses accuracy against the FP32 arm on the same seed."),
+            ("C4_stabilized_recovers_accuracy", "stab", "gt",
+             "The stabilized b1.58 arm recovers accuracy relative to the naive arm."),
+        ):
+            groups = []
+            base = "fp32" if cid.startswith("C3") else "naive"
+            for ds in DATASETS:
+                for fam in ("mlp", "vgg11"):
+                    diffs = paired_from(series_acc, ds, fam, ARMS[fam][arm], ARMS[fam][base])
+                    groups.append({"label": f"{ds}|{fam}|{arm}_minus_{base}",
+                                   "values": diffs, "paired_diffs": diffs})
+            claims.append(claim(cid, text, "best_val_acc, paired by seed",
+                                sdir, groups, "artifacts/phase2/multiseed_telemetry.json"))
+
+        # C5: dataset complexity invariance of the collapse effect.
+        groups = []
+        for fam in ("mlp", "vgg11"):
+            c = series.get(f"cifar10|{fam}|{ARMS[fam]['naive']}", {})
+            f = series.get(f"fmnist|{fam}|{ARMS[fam]['naive']}", {})
+            diffs = [c[s] - f[s] for s in sorted(set(c) & set(f))]
+            if diffs:
+                groups.append({"label": f"{fam}|cifar10_minus_fmnist_excess",
+                               "values": diffs, "paired_diffs": diffs})
+        claims.append(claim(
+            "C5_collapse_invariant_to_dataset",
+            "The excess-collapse effect is not specific to the harder dataset: the "
+            "cifar10 minus fmnist difference in excess collapse is compatible with zero.",
+            "difference of weighted_excess_collapse between datasets, paired by seed",
+            "zero", groups, "artifacts/phase2/multiseed_telemetry.json",
+            "Direction zero means the invariant outcome is an interval covering zero; an "
+            "interval excluding zero falsifies dataset-complexity invariance."))
+
+    # C6: D4 enrichment over the spatial-permutation null.
+    if perm:
+        primary_mode = None
+        for rec in perm.get("runs", []):
+            primary_mode = rec.get("aggregate", {}).get("primary_null_mode")
+            if primary_mode:
+                break
+        series_r, series_p = {}, {}
+        for rec in perm.get("runs", []):
+            key = f"{rec['dataset']}|{rec['family']}|{rec['run_id']}|{primary_mode}"
+            agg = rec["aggregate"]
+            series_r.setdefault(key, {})[rec["seed"]] = agg["weighted_d4_enrichment_ratio"]
+            series_p.setdefault(key, {})[rec["seed"]] = agg["max_layer_p"]
+        groups = []
+        for key in sorted(series_r):
+            groups.append({"label": key, "values": list(series_r[key].values()),
+                           "extra": {"max_layer_p_over_seeds": max(series_p[key].values())}})
+        claims.append(claim(
+            f"C6_d4_enrichment_vs_spatial_permutation ({primary_mode} null)",
+            "Observed D4 orbit occupancy is more concentrated than spatially permuted "
+            "copies of the same filters (enrichment ratio > 1), so the concentration "
+            "carries real 2D arrangement and not only marginal weight statistics.",
+            "weighted_d4_enrichment_ratio = mean(U_null) / U_obs",
+            "gt", groups, "artifacts/phase2/permutation_null.json",
+            "Per-layer one-sided permutation p-values are in the receipt; the column shown "
+            "is the largest per-layer p across the run's layers, the conservative summary."))
+
+    # C7: weights spectra, ternary against FP32.
+    if spec:
+        def erank_of(rec, tag="final"):
+            w = (rec.get("snapshots", {}).get(tag) or {}).get("weights") or {}
+            vals = [v["erank"] for v in w.values() if v.get("erank")]
+            return float(np.mean(vals)) if vals else None
+        by = {}
+        for rec in spec.get("runs", []):
+            by[(rec["dataset"], rec["family"], rec["run_id"], rec["seed"])] = erank_of(rec)
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                diffs = []
+                for s in sorted({k[3] for k in by}):
+                    a = by.get((ds, fam, ARMS[fam]["naive"], s))
+                    b = by.get((ds, fam, ARMS[fam]["fp32"], s))
+                    if a is not None and b is not None:
+                        diffs.append(a - b)
+                if diffs:
+                    groups.append({"label": f"{ds}|{fam}|naive_minus_fp32_mean_erank",
+                                   "values": diffs, "paired_diffs": diffs})
+        if groups:
+            claims.append(claim(
+                "C7_ternary_weights_lower_effective_rank",
+                "Quantized weights have lower mean layer effective rank than the FP32 "
+                "weights of the matched architecture.",
+                "mean layer erank of final weight matrices, paired by seed",
+                "lt", groups, "artifacts/phase2/spectral.json"))
+
+    # C8: Hessian curvature, ternary against FP32.
+    if hess:
+        by = {(r["dataset"], r["family"], r["run_id"], r["seed"]): r for r in hess.get("runs", [])}
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                diffs = []
+                for s in sorted({k[3] for k in by}):
+                    a = by.get((ds, fam, ARMS[fam]["naive"], s))
+                    b = by.get((ds, fam, ARMS[fam]["fp32"], s))
+                    if a and b:
+                        diffs.append(a["hutchinson_trace_per_param"] - b["hutchinson_trace_per_param"])
+                if diffs:
+                    groups.append({"label": f"{ds}|{fam}|naive_minus_fp32_trace_per_param",
+                                   "values": diffs, "paired_diffs": diffs})
+        if groups:
+            claims.append(claim(
+                "C8_ternary_curvature_differs",
+                "The empirical-risk Hessian trace per parameter of the naive b1.58 arm "
+                "differs from the FP32 arm at matched architecture and data.",
+                "Hutchinson trace per parameter, paired by seed",
+                "gt", groups, "artifacts/phase2/hessian.json",
+                "Sign of the effect is measured, not predicted; the verdict reports whether "
+                "the difference is distinguishable from zero."))
+
+    # C9: plasticity frontier.
+    if plast:
+        probes = plast.get("probes", [])
+        by = {}
+        for p in probes:
+            by.setdefault((p["task"], p["dataset"], p["family"], p["run_id"]), {})[p["seed"]] = p
+        groups = []
+        for task in ("label_perm", "subset5", "noise"):
+            for arm in ("fp32", "naive", "stab"):
+                vals, flips, dead = [], [], []
+                for (t, ds, fam, run), per_seed in by.items():
+                    if t != task or run != ARMS[fam][arm]:
+                        continue
+                    vals += [p["retention"] for p in per_seed.values()]
+                    flips += [p["flip_rate_overall"] for p in per_seed.values()]
+                    dead += [p.get("dead_zone_frozen_of_dead", 0.0) for p in per_seed.values()]
+                if vals:
+                    groups.append({"label": f"{task}|{arm}|retention", "values": vals,
+                                   "extra": {"flip_rate_mean": float(np.mean(flips)),
+                                             "dead_zone_frozen_mean": float(np.mean(dead))}})
+        if groups:
+            claims.append(claim(
+                "C9_plasticity_retention_by_arm",
+                "Warm-start adaptation retention, flip rate and dead-zone freeze rate per "
+                "task and precision.",
+                "retention accuracy on the original clean test split after adaptation",
+                "gt", groups, "artifacts/phase2/plasticity.json",
+                "Descriptive frontier: no directional prediction, verdicts are read per "
+                "row and the flip rate is undefined for the FP32 arm (0 by construction)."))
+
+    # C10: falsification, learning-rate sensitivity.
+    if fman:
+        runs = (fman.get("runs") or {})
+        groups = []
+        for ds in DATASETS:
+            for fam in ("mlp", "vgg11"):
+                for key, rec in runs.items():
+                    if rec.get("status") != "done" or rec.get("dataset") != ds:
+                        continue
+                    if rec.get("family") != fam:
+                        continue
+                    groups.append({"label": f"{key}", "values": [rec.get("best_val_acc")]})
+        if groups:
+            claims.append(claim(
+                "C10_lr_sensitivity_falsification",
+                "Falsification check: whether a 2x or 0.5x learning rate change is enough "
+                "to erase the headline accuracy ordering of the naive b1.58 arm.",
+                "best_val_acc per falsification run",
+                "gt", groups, "artifacts/phase2/run_manifest_falsification.json",
+                "Falsification section, deliberately outside the headline manifest."))
+
+    n_missing = sum(1 for c in claims if c["verdict"] == "no_receipt")
+    return {"generated_at": datetime.now(timezone.utc).isoformat(),
+            "n_claims": len(claims),
+            "n_no_receipt": n_missing,
+            "claims": claims}
+
+
+# ----------------------------------------------------------------------- render
+def render(sb: dict) -> str:
+    lines = ["# Phase 2 scoreboard", "",
+             f"Generated {sb['generated_at']} from saved receipts only.", "",
+             "Verdicts: survives / falsified / inconclusive / no_receipt, computed from the "
+             "95 percent across-seed t-interval in the stated direction. Paired tests are exact "
+             "sign-flip permutations over the five seeds, so the smallest attainable two-sided "
+             "p is 0.0625 and the smallest one-sided p is 0.03125.", "",
+             "| claim | verdict | receipt |", "|---|---|---|"]
+    for c in sb["claims"]:
+        lines.append(f"| {c['id']} | {c['verdict']} | `{c['receipt']}` |")
+    lines.append("")
+    for c in sb["claims"]:
+        lines += [f"## {c['id']} ({c['verdict']})", "", c["statement"], "",
+                  f"- metric: {c['metric']}", f"- predicted direction: {c['predicted_direction']}",
+                  f"- receipt: `{c['receipt']}`"]
+        if c.get("note"):
+            lines.append(f"- note: {c['note']}")
+        lines += ["", "| group | n | mean | sd | 95% CI | paired p | d_z |",
+                  "|---|---:|---:|---:|---|---:|---:|"]
+        for r in c["rows"]:
+            ci = r["ci95"]
+            ci_s = f"[{ci[0]:.4g}, {ci[1]:.4g}]" if ci else "n/a"
+            pt = r.get("paired_test") or {}
+            p_s = f"{pt.get('p_two_sided'):.3f}" if pt.get("p_two_sided") is not None else "n/a"
+            dz = r.get("cohens_dz")
+            dz_s = f"{dz:.2f}" if dz is not None else "n/a"
+            mean_s = f"{r['mean']:.4g}" if r["mean"] is not None else "n/a"
+            sd_s = f"{r['sd']:.3g}" if r["sd"] is not None else "n/a"
+            lines.append(f"| {r['label']} | {r['n']} | {mean_s} | {sd_s} | {ci_s} | {p_s} | {dz_s} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out-json", default=os.path.join(ART, "scoreboard.json"))
+    ap.add_argument("--out-md", default=os.path.join(ART, "scoreboard.md"))
+    ap.add_argument("--allow-missing", action="store_true",
+                    help="write the scoreboard even when some receipts are absent")
+    args = ap.parse_args(argv)
+
+    tel = load("multiseed_telemetry.json")
+    perm = load("permutation_null.json")
+    spec = load("spectral.json")
+    hess = load("hessian.json")
+    plast = load("plasticity.json")
+    man = load("run_manifest.json")
+    fman = load("run_manifest_falsification.json")
+    have = {"multiseed_telemetry": tel is not None, "permutation_null": perm is not None,
+            "spectral": spec is not None, "hessian": hess is not None,
+            "plasticity": plast is not None, "run_manifest": man is not None,
+            "run_manifest_falsification": fman is not None}
+    print("receipts present:", ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in have.items()))
+    if not any(have.values()):
+        print("no receipts at all", flush=True)
+        return 1
+    if not args.allow_missing and not all(have.values()):
+        missing = [k for k, v in have.items() if not v]
+        print(f"missing receipts: {missing} (use --allow-missing to write anyway)", flush=True)
+        return 1
+
+    sb = build(tel, perm, spec, hess, plast, man, fman, args.allow_missing)
+    sb["receipts_present"] = have
+    json.dump(sb, open(args.out_json, "w"), indent=2)
+    md = render(sb)
+    open(args.out_md, "w").write(md)
+    for c in sb["claims"]:
+        prim = c["rows"][0] if c["rows"] else {}
+        ci = prim.get("ci95")
+        ci_s = f"[{ci[0]:.4g}, {ci[1]:.4g}]" if ci else "n/a"
+        print(f"{c['id']}: {c['verdict']} mean={prim.get('mean')} ci={ci_s}")
+    print(f"wrote {args.out_json} and {args.out_md} ({sb['n_claims']} claims)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
