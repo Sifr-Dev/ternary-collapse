@@ -155,6 +155,33 @@ def quant_state(model) -> dict:
     return st
 
 
+def capture_weights(model) -> dict:
+    out = {}
+    for name, mod in model.named_modules():
+        if isinstance(mod, (nn.Linear, nn.Conv2d)) or mod.__class__.__name__ in ("BitLinear", "BitConv2d"):
+            w = getattr(mod, "weight", None)
+            if w is not None:
+                out[name] = w.detach().float().cpu().clone()
+    return out
+
+
+def weight_drift(model, before: dict) -> dict:
+    """Precision-independent plasticity: relative L2 drift of every weight
+    tensor. Defined for FP32 arms too, where no ternary flip rate exists."""
+    per = {}
+    num = den = 0.0
+    for name, mod in model.named_modules():
+        w = getattr(mod, "weight", None)
+        if w is None or name not in before:
+            continue
+        a = w.detach().float().cpu()
+        b = before[name]
+        num += float(((a - b) ** 2).sum().item())
+        den += float((b ** 2).sum().item())
+        per[name] = {"rel_drift": float((a - b).norm().item() / (b.norm().item() + 1e-12))}
+    return {"rel_weight_drift_overall": float(np.sqrt(num) / (np.sqrt(den) + 1e-12)), "layers": per}
+
+
 def dead_zone_stats(model, prev_q: dict) -> dict:
     per = {}
     tot_flip = tot_w = 0
@@ -212,6 +239,7 @@ def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
 
     static_acc = evaluate(model, ote, device, is_vgg)
     prev_q = quant_state(model)
+    w_before = capture_weights(model)
 
     opt_cfg = dict(cfg.get("optimizer", {}))
     if lr_scale != 1.0:
@@ -237,6 +265,7 @@ def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
     adapt_sec = time.time() - t0
 
     dq = dead_zone_stats(model, prev_q)
+    drift = weight_drift(model, w_before)
     retention = evaluate(model, ote, device, is_vgg)
     task_acc = evaluate(model, tel, device, is_vgg)
     peak = float(torch.cuda.max_memory_allocated() / 1e6)
@@ -249,7 +278,10 @@ def run_probe(ckpt_path, dataset, task, epochs, seed, lr_scale=1.0) -> dict:
         "adapted_task_acc": task_acc,
         "flip_rate_overall": dq["flip_rate_overall"],
         "dead_zone_frozen_of_dead": dq["dead_zone_frozen_of_dead"],
+        "rel_weight_drift_overall": drift["rel_weight_drift_overall"],
+        "n_quant_layers": len(prev_q),
         "layers": dq["layers"],
+        "drift_layers": {k: v["rel_drift"] for k, v in drift["layers"].items()},
         "adapt_epochs": epochs,
         "adapt_sec": round(adapt_sec, 1),
         "peak_vram_mb": peak,
@@ -311,7 +343,8 @@ def main(argv=None) -> int:
             recs.append(rec)
             print(f"  {ds}/{fam}/{run}/seed_{seed} {task}: static={res['static_acc']:.4f} "
                   f"retention={res['retention']:.4f} task_acc={res['adapted_task_acc']:.4f} "
-                  f"flip={res['flip_rate_overall']:.4f} ({res['adapt_sec']:.0f}s)", flush=True)
+                  f"flip={res['flip_rate_overall']:.4f} drift={res['rel_weight_drift_overall']:.4f} "
+                  f"({res['adapt_sec']:.0f}s)", flush=True)
 
     out = {"generated_at": datetime.now(timezone.utc).isoformat(),
            "probe": "warm-start adaptation (plasticity-loss)",
@@ -325,7 +358,10 @@ def main(argv=None) -> int:
                "adaptation": f"{args.epochs} epochs, the run's own optimizer settings and lr "
                              "(fresh optimizer state, no scheduler, no augmentation)",
                "retention": "accuracy on the ORIGINAL clean test split after adaptation",
-               "flip_rate": "fraction of quantized weights changed vs the pre-adaptation standard-quantized state",
+               "flip_rate": "fraction of quantized weights changed vs the pre-adaptation standard-quantized state "
+                            "(undefined for the FP32 arm, reported as 0 with n_quant_layers = 0)",
+               "rel_weight_drift": "relative L2 change of all weight tensors, ||W'-W||/||W||, defined for every "
+                                   "precision so the FP32 and b1.58 arms sit on one plasticity axis",
                "dead_zone_frozen": "of the weights inside the hysteresis dead zone, the fraction that did not change",
            },
            "n_probes": len(recs),

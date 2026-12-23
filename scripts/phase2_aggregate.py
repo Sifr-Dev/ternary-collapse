@@ -371,16 +371,18 @@ def build(tel, perm, spec, hess, plast, man, fman, allow_missing: bool) -> dict:
         groups = []
         for task in ("label_perm", "subset5", "noise"):
             for arm in ("fp32", "naive", "stab"):
-                vals, flips, dead = [], [], []
+                vals, flips, dead, drift = [], [], [], []
                 for (t, ds, fam, run), per_seed in by.items():
                     if t != task or run != ARMS[fam][arm]:
                         continue
                     vals += [p["retention"] for p in per_seed.values()]
                     flips += [p["flip_rate_overall"] for p in per_seed.values()]
                     dead += [p.get("dead_zone_frozen_of_dead", 0.0) for p in per_seed.values()]
+                    drift += [p.get("rel_weight_drift_overall", 0.0) for p in per_seed.values()]
                 if vals:
                     groups.append({"label": f"{task}|{arm}|retention", "values": vals,
                                    "extra": {"flip_rate_mean": float(np.mean(flips)),
+                                             "rel_weight_drift_mean": float(np.mean(drift)),
                                              "dead_zone_frozen_mean": float(np.mean(dead))}})
         if groups:
             claims.append(claim(
