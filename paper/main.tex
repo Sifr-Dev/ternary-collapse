@@ -363,10 +363,11 @@ reloaded model actually serves.
 
 Figure~\ref{fig:collapse-over-training} follows the occupied fraction of $3^9$
 and the entropy deficit $\Delta H$ through training for both families and both
-datasets, against the matched-sparsity null expectation. Every run starts
-near-full occupancy: at initialization the quantized weights are effectively
-unstructured, which is what the null describes. Training then moves the layer
-away from the null, and the two families move by different amounts.
+datasets, against the matched-sparsity null expectation. At initialization every
+run sits on its null, $\rho=\rhoInit$: freshly scaled quantized weights are
+close to i.i.d., so this is a calibration check of the null rather than a
+result. Training then moves the layer away from it, and the two families move by
+different amounts.
 
 \begin{figure}[t]
 \centering
@@ -420,10 +421,11 @@ projection has room to build a small vocabulary.
 \subsection{Weight sharing changes the picture}
 \label{sec:sharing}
 
-In the dense MLP the naive collapse concentrates in the widest input-to-hidden
-map and the deeper dense layers sit near the null. In the convolutional network
-it spreads across the early and mid convolutional layers and is significant in
-all of them. This is consistent with weight sharing amplifying quantization
+In the dense MLP the naive collapse is concentrated almost entirely in the
+widest input-to-hidden map, \mlpInputLayer{} at $\rho=\mlpInputRho$, while the
+remaining dense layers sit at $\rho=\mlpDeepRho$ on average, effectively on the
+null. In the convolutional network it spreads across the early and mid
+convolutional layers and is significant in all of them. This is consistent with weight sharing amplifying quantization
 structure: the same $3\times3$ vocabulary is reused across many channels, so a
 bias toward a few patterns is replicated widely, whereas a dense layer's chunked
 nine-element slices are less constrained by a shared spatial template.
@@ -482,30 +484,38 @@ sparse in zeros and repeated across channels.
 \subsection{Spectral geometry and curvature}
 \label{sec:spectral}
 
-Figure~\ref{fig:spectral} ties the occupancy story to the weight spectra. As
-ternary projection concentrates a layer onto a few patterns, the effective rank
-of the quantized weight falls, the top Hessian eigenvalue tracks the sharpness of
-the loss landscape around the collapsed solution, and the sign-flip rate records
-how many weights are still changing their ternary value.
+Figure~\ref{fig:spectral} connects the occupancy story to the geometry of the
+learned representation. Three quantities are tracked. The \emph{effective rank}
+is the SVD entropy of the centred penultimate feature matrix, a scale-free
+measure of how many directions the representation actually uses. The
+\emph{top Hessian eigenvalue} measures the curvature of the loss surface around
+the converged weights, layer by layer. The \emph{sign-flip rate} is the fraction
+of ternary weights that change value between epochs.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/fig3_spectral_curvature.pdf}
-\caption{Spectral geometry and curvature. (a) Effective rank of the quantized
-weight through training for representative layers. (b) Largest Hessian
-eigenvalue by depth. (c) Sign-flip rate, the fraction of weights that change
-ternary value per epoch, across depth and training.}
+\caption{Spectral geometry and curvature. (a) Effective rank of the penultimate
+feature representation through training. (b) Largest Hessian eigenvalue by
+depth. (c) Sign-flip rate, the fraction of weights that change ternary value per
+epoch, across depth and training.}
 \label{fig:spectral}
 \end{figure}
 
-Two readings matter. First, the flip rate is a direct measure of how much of the
-network is still plastic at the ternary level: a rate near zero means the
+The flip rate is the most direct of the three: a rate near zero means the
 quantized weights have frozen, so further training cannot reshape the filter
-vocabulary even though the latent weights keep moving. Second, the top Hessian
-eigenvalue locates the curvature that a collapsed layer sits in: \hessSummary.
-The effective rank of the FP32 and ternary variants at convergence differ by
-\erankGap{} for the convolutional family, consistent with projection onto a
-smaller pattern vocabulary.
+vocabulary even while the latent weights keep moving. The curvature locates the
+basin a collapsed layer sits in: \hessSummary.
+
+The effective rank does not simply follow the pattern vocabulary, and the
+dissociation is worth stating plainly. On CIFAR-10 the naive ternary VGG-11 ends
+at an effective feature rank of \erankVggCifarNaive{} against \erankVggCifarFp{}
+for the FP32 peak, a difference of $\erankGapCifar$ in favour of the ternary run,
+and on Fashion-MNIST the corresponding difference is $\erankGapFmn$. Pattern
+collapse is therefore not feature-rank collapse: a layer can hold a small
+vocabulary of $3\times3$ filters while its features still span a subspace as
+large as, or larger than, the full-precision model's. The two failures are
+different, and only the first one is what the occupancy statistics measure.
 
 \subsection{The accuracy versus plasticity-loss frontier}
 \label{sec:plasticity}

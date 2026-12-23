@@ -1709,6 +1709,17 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
             ctx["classifierPName"] = f"\\texttt{{{tex(worst[0])}}}"
             ctx["classifierPval"] = fnum(worst[1], ".3f")
 
+    # dense-family depth profile: first hidden layer against the rest
+    mlp_run = naive_run("cifar10", "mlp")
+    if mlp_run:
+        prof = [(layer_name(l), layer_rho(l)) for l in mlp_run["layers"]
+                if layer_rho(l) is not None]
+        if len(prof) > 1:
+            ctx["mlpInputLayer"] = f"\\texttt{{{tex(prof[0][0])}}}"
+            ctx["mlpInputRho"] = fnum(prof[0][1], ".3f")
+            rest = [v for _, v in prof[1:]]
+            ctx["mlpDeepRho"] = fnum(float(np.mean(rest)), ".3f")
+
     # orbit reduction extremes and the observed orbit ceiling
     red, orbits, uobs, name = None, None, None, None
     z2_max = None
@@ -1729,11 +1740,32 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
     ctx["orbitReductionRaw"] = fint(uobs)
     ctx["nOrbitsObservedZtwo"] = fint(z2_max)
 
-    # effective rank gap between FP32 and ternary, convolutional family
-    fp = list(acc["erank"].get((HEADLINE["vgg11"]["fp32"], "cifar10", "vgg11"), {}).values())
-    tn = list(acc["erank"].get((HEADLINE["vgg11"]["naive"], "cifar10", "vgg11"), {}).values())
-    if fp and tn:
-        ctx["erankGap"] = fnum(float(np.mean(fp)) - float(np.mean(tn)), ",.1f")
+    # effective rank of the penultimate features, FP32 against ternary
+    for ds in DATASETS:
+        tag = "Cifar" if ds == "cifar10" else "Fmn"
+        for fam in FAMILIES:
+            ftag = "Mlp" if fam == "mlp" else "Vgg"
+            for rung in ("fp32", "naive", "stab"):
+                run = HEADLINE[fam][rung]
+                vals = list(acc["erank"].get((run, ds, fam), {}).values())
+                if vals:
+                    ctx[f"erank{ftag}{tag}{_rung_macro(rung)}"] = fnum(
+                        float(np.mean(vals)), ",.1f")
+        fp = list(acc["erank"].get((HEADLINE["vgg11"]["fp32"], ds, "vgg11"), {}).values())
+        tn = list(acc["erank"].get((HEADLINE["vgg11"]["naive"], ds, "vgg11"), {}).values())
+        if fp and tn:
+            ctx[f"erankGap{tag}"] = fnum(float(np.mean(tn)) - float(np.mean(fp)), ",.1f")
+
+    # collapse ratio at initialization, a calibration check of the null
+    init = []
+    for ds in DATASETS:
+        for fam in FAMILIES:
+            for t in trajs:
+                if t.dataset == ds and t.family == fam and t.run == HEADLINE[fam]["naive"]:
+                    if t.occ and t.null_occ and t.null_occ[0]:
+                        init.append(t.occ[0] / t.null_occ[0])
+    if init:
+        ctx["rhoInit"] = fnum(float(np.mean(init)), ".3f")
 
     # generated prose sentences for the receipt-backed findings
     ctx["hessSummary"] = summary_hessian(rc)
