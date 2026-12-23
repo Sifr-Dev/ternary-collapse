@@ -61,6 +61,12 @@ it destroys only the spatial arrangement, and it is the more sensitive of the
 two. The common-permutation mode is the stricter companion control, because it
 additionally preserves the layer's per-position marginals exactly.
 
+The same permutations also give a permutation p-value for the collapse of the
+raw pattern count itself: U_raw = |{ x_i }| observed against the permuted
+distribution. Under a layer-wide common permutation the raw pattern multiset is
+invariant, so that mode's raw p-value is degenerate at 1 by construction and
+only the per-filter mode carries this statistic.
+
 The i.i.d. matched-sparsity control (null_model) is reported alongside as the
 explicit sparsity-only confounder check.
 
@@ -159,6 +165,8 @@ def analyse_layer(flat: np.ndarray, n_perm: int, n_boot: int, rng, mode: str) ->
     u_d4z2, h_d4z2, _ = orbit_stats(obs_d4z2)
 
     perms = np.stack([rng.permutation(9) for _ in range(n_perm)])
+    null_uraw = np.empty(n_perm, dtype=np.int64)
+    obs_uraw = int(np.unique(encode_flat9(flat)).size)
     if mode == "filter":
         # One random permutation per filter per replicate: reshape the loop so
         # each replicate uses fresh per-filter permutations.
@@ -171,6 +179,7 @@ def analyse_layer(flat: np.ndarray, n_perm: int, n_boot: int, rng, mode: str) ->
             u, _h, t = orbit_stats(orbit_ids(x, D4_LUT))
             null_u_d4[b], null_top_d4[b] = u, t
             null_u_d4z2[b] = orbit_stats(orbit_ids(x, D4Z2_LUT))[0]
+            null_uraw[b] = int(np.unique(encode_flat9(x)).size)
     else:
         null_u_d4 = np.empty(n_perm, dtype=np.int64)
         null_top_d4 = np.empty(n_perm, dtype=np.float64)
@@ -180,6 +189,7 @@ def analyse_layer(flat: np.ndarray, n_perm: int, n_boot: int, rng, mode: str) ->
             u, _h, t = orbit_stats(orbit_ids(x, D4_LUT))
             null_u_d4[b], null_top_d4[b] = u, t
             null_u_d4z2[b] = orbit_stats(orbit_ids(x, D4Z2_LUT))[0]
+            null_uraw[b] = int(np.unique(encode_flat9(x)).size)
 
     boot = bootstrap_unique(obs_d4, rng, n_boot)
     mean_null = float(null_u_d4.mean())
@@ -192,7 +202,11 @@ def analyse_layer(flat: np.ndarray, n_perm: int, n_boot: int, rng, mode: str) ->
 
     return {
         "total_filters": int(flat.shape[0]),
-        "unique_raw_patterns": int(np.unique(encode_flat9(flat)).size),
+        "unique_raw_patterns": obs_uraw,
+        "unique_raw_null_mean": float(null_uraw.mean()),
+        "unique_raw_enrichment_ratio": float(null_uraw.mean() / max(obs_uraw, 1)),
+        "unique_raw_perm_p_value": float(
+            (int((null_uraw <= obs_uraw).sum()) + 1) / (n_perm + 1)),
         "d4_orbits_obs": int(u_d4),
         "d4_orbits_null_mean": mean_null,
         "d4_orbits_null_sd": float(null_u_d4.std(ddof=1)),
@@ -255,10 +269,18 @@ def _analyse_run_task(task) -> dict:
     w_obs = sum(v[prim_mode]["d4_orbits_obs"] * v[prim_mode]["total_filters"]
                 for v in rec["layers"].values())
     ps = [v[prim_mode]["d4_perm_p_value"] for v in rec["layers"].values()]
+    w_uraw_null = sum(v[prim_mode]["unique_raw_null_mean"] * v[prim_mode]["total_filters"]
+                      for v in rec["layers"].values())
+    w_uraw_obs = sum(v[prim_mode]["unique_raw_patterns"] * v[prim_mode]["total_filters"]
+                     for v in rec["layers"].values())
+    ps_raw = [v[prim_mode]["unique_raw_perm_p_value"] for v in rec["layers"].values()]
     rec["aggregate"] = {
         "primary_null_mode": prim_mode,
         "n_layers": len(rec["layers"]),
         "total_filters": int(tot),
+        "weighted_unique_raw_enrichment_ratio": float(w_uraw_null / max(w_uraw_obs, 1)),
+        "max_layer_raw_perm_p": float(max(ps_raw)) if ps_raw else None,
+        "n_layers_raw_p_below_0.05": int(sum(p < 0.05 for p in ps_raw)),
         "weighted_d4_enrichment_ratio": float(w_null / max(w_obs, 1)),
         "n_layers_p_below_0.05": int(sum(p < 0.05 for p in ps)),
         "max_layer_p": float(max(ps)) if ps else None,

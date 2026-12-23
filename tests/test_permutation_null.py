@@ -116,3 +116,30 @@ def test_null_detects_genuine_2d_geometry(mode):
     u_obs, u_null, p = _perm_null(flat, 300, mode, 11)
     assert u_null > u_obs
     assert p < 0.05
+
+
+def test_layer_mode_raw_pattern_count_is_degenerate():
+    # A common permutation is a bijection on the pattern multiset, so the raw
+    # pattern count cannot move: its permutation p-value must be exactly 1.
+    rng = np.random.default_rng(3)
+    bank = _motif_bank()
+    flat = bank[rng.integers(0, bank.shape[0], size=256)].copy()
+    obs = int(np.unique(encode_flat9(flat)).size)
+    counts = []
+    for _ in range(50):
+        x = flat[:, rng.permutation(9)]
+        counts.append(int(np.unique(encode_flat9(x)).size))
+    assert set(counts) == {obs}
+
+
+def test_filter_mode_raw_pattern_count_has_power():
+    rng = np.random.default_rng(4)
+    bank = _motif_bank()
+    flat = bank[rng.integers(0, bank.shape[0], size=256)].copy()
+    obs = int(np.unique(encode_flat9(flat)).size)
+    null = []
+    for _ in range(200):
+        pf = np.argsort(rng.random((flat.shape[0], 9)), axis=1)
+        x = np.take_along_axis(flat, pf, axis=1)
+        null.append(int(np.unique(encode_flat9(x)).size))
+    assert np.mean(null) > 2 * obs

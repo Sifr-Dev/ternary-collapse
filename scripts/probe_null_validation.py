@@ -99,20 +99,25 @@ def orbit_ids(flat: np.ndarray, lut: np.ndarray) -> np.ndarray:
 def null_stats(flat: np.ndarray, n_perm: int, mode: str, rng) -> dict:
     obs = orbit_ids(flat, D4_LUT)
     u_obs = int(np.unique(obs).size)
+    uraw_obs = int(np.unique(encode_flat9(flat)).size)
     null = np.empty(n_perm, dtype=np.int64)
+    null_raw = np.empty(n_perm, dtype=np.int64)
     m = flat.shape[0]
-    if mode == "layer":
-        for b in range(n_perm):
-            perm = rng.permutation(9)
-            null[b] = np.unique(orbit_ids(flat[:, perm], D4_LUT)).size
-    else:
-        for b in range(n_perm):
+    for b in range(n_perm):
+        if mode == "layer":
+            x = flat[:, rng.permutation(9)]
+        else:
             pf = np.argsort(rng.random((m, 9)), axis=1)
             x = np.take_along_axis(flat, pf, axis=1)
-            null[b] = np.unique(orbit_ids(x, D4_LUT)).size
+        null[b] = np.unique(orbit_ids(x, D4_LUT)).size
+        null_raw[b] = int(np.unique(encode_flat9(x)).size)
     p = (int((null <= u_obs).sum()) + 1) / (n_perm + 1)
+    p_raw = (int((null_raw <= uraw_obs).sum()) + 1) / (n_perm + 1)
     return {"u_obs": u_obs, "u_null_mean": float(null.mean()),
-            "p_value": float(p), "enrichment": float(null.mean() / max(u_obs, 1))}
+            "p_value": float(p), "enrichment": float(null.mean() / max(u_obs, 1)),
+            "uraw_obs": uraw_obs, "uraw_null_mean": float(null_raw.mean()),
+            "p_value_raw": float(p_raw),
+            "enrichment_raw": float(null_raw.mean() / max(uraw_obs, 1))}
 
 
 def main(argv=None) -> int:
@@ -153,7 +158,7 @@ def main(argv=None) -> int:
     for name, make in makers.items():
         entry = {}
         for mode in ("layer", "filter"):
-            ps, rs, us, nms = [], [], [], []
+            ps, rs, us, nms, ps_raw, rs_raw = [], [], [], [], [], []
             for rep in range(args.reps):
                 r = np.random.default_rng(1000 + rep)
                 flat = make(r)
@@ -162,6 +167,8 @@ def main(argv=None) -> int:
                 rs.append(st["enrichment"])
                 us.append(st["u_obs"])
                 nms.append(st["u_null_mean"])
+                ps_raw.append(st["p_value_raw"])
+                rs_raw.append(st["enrichment_raw"])
             ps_arr = np.asarray(ps)
             entry[mode] = {
                 "p_values": [round(float(v), 4) for v in ps],
@@ -170,6 +177,10 @@ def main(argv=None) -> int:
                 "u_obs_mean": float(np.mean(us)),
                 "u_null_mean_mean": float(np.mean(nms)),
                 "enrichment_mean": float(np.mean(rs)),
+                "uraw_p_values": [round(float(v), 4) for v in ps_raw],
+                "uraw_reject_rate_at_0.05": float(np.mean(np.asarray(ps_raw) < 0.05)),
+                "uraw_p_median": float(np.median(ps_raw)),
+                "uraw_enrichment_mean": float(np.mean(rs_raw)),
             }
         out["scenarios"][name] = entry
         print(f"{name}: layer p_med={entry['layer']['p_median']:.3f} "
