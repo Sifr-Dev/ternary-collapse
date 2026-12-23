@@ -55,7 +55,11 @@ HEADLINE = {
 # (learning-rate / optimizer sensitivity confounder). Kept out of the headline
 # manifest, with its own root, manifest and progress file.
 FALSIFICATION = {
-    "mlp": ["f_m6_lr2x", "f_m6_lr05x"],
+    # Learning-rate sensitivity of the naive arm, plus a pre-quantization
+    # activation-norm arm that isolates the first-layer collapse mechanism: the
+    # stabilized arm never quantizes the first layer, so it cannot say whether
+    # normalization or non-quantization is responsible.
+    "mlp": ["f_m6_lr2x", "f_m6_lr05x", "f_m6_prenorm"],
     "vgg11": ["f_v6_lr2x", "f_v6_lr05x"],
 }
 SUITES = {"headline": HEADLINE, "falsification": FALSIFICATION}
