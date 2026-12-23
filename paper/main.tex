@@ -427,17 +427,6 @@ first layer, \layerVggFmnFirstConv{} at $p=\pVggFmnFirstConv$, where the null
 expectation is already close to the observed occupancy because the input channel
 count is small enough that the layer has little room to concentrate.
 
-\begin{table}[t]
-\centering\small
-\caption{Per-run collapse telemetry, layer mean over layers.
-$\rho=\Uobs/\mathbb{E}[\Unull]$ against the matched-sparsity i.i.d.\ null,
-$\Delta H=\Hnull-\Hemp$ in bits, and $p_{\min}$ the smallest per-layer one-sided
-parametric-bootstrap $p$. Rows are generated from the receipts and never edited
-by hand.}
-\label{tab:collapse}
-\resizebox{\linewidth}{!}{\input{generated/tables/collapse_telemetry.tex}}
-\end{table}
-
 \subsection{The collapse is carried by one layer}
 \label{sec:bylayer}
 

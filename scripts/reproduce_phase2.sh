@@ -21,10 +21,24 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-PY="${PYTHON:-$REPO/.venv/bin/python}"
-if [ ! -x "$PY" ]; then
-  PY="$(command -v python3)"
+# Interpreter: an explicit $PYTHON wins, then this checkout's venv, then the
+# main checkout's venv (a git worktree has no .venv of its own), then python3,
+# keeping the first one that can import the plotting stack.
+PY=""
+for cand in "${PYTHON:-}" "$REPO/.venv/bin/python" \
+            "/home/sifr/ternary-collapse/.venv/bin/python" \
+            "$(command -v python3 2>/dev/null || true)"; do
+  [ -n "$cand" ] && [ -x "$cand" ] || continue
+  if "$cand" -c "import matplotlib, numpy" >/dev/null 2>&1; then
+    PY="$cand"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "no python with matplotlib and numpy found; set PYTHON=/path/to/python" >&2
+  exit 1
 fi
+echo "python: $PY"
 
 MODE="full"
 for arg in "$@"; do
