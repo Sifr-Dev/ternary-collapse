@@ -14,12 +14,9 @@ This driver owns the sweep bookkeeping:
     seconds, peak VRAM, status and receipt paths;
   * completed runs are skipped on re-entry, failed or interrupted runs are
     restarted cleanly (a training run is atomic: it rewrites its own run dir);
-  * a living artifacts/phase2/PROGRESS.md so a compacted continuation knows
-    exactly where the sweep is;
   * every training run is launched as a separate subprocess wrapped in
     `flock -w 3600 /home/sifr/.cache/ternary-gpu.lock`, so the shared GPU is
-    held for exactly one training run at a time and released in between for
-    the kernels thread.
+    held for exactly one training run at a time.
 
 Runs write to <out-root>/<dataset>/<family>/<run>/seed_<seed>/, which keeps the
 committed seed-42 results under results/ untouched as provenance. Seed 42 is
