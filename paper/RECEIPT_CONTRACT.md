@@ -101,10 +101,16 @@ layer and batch, with the measured crossover marked.
 
 ### Falsification
 
-No receipt of this kind is on the branches yet. When one exists it needs rows
-with `control`, `prediction` and `verdict` (a verdict starting with `holds` or
-`pass` counts toward the summary sentence). Until then Table 5 is absent from
-the PDF and the audit fails, which is the intended behaviour.
+`artifacts/phase2/scoreboard.json` (written by `scripts/phase2_aggregate.py`
+from `multiseed_telemetry.json`, `run_manifest.json`, `run_manifest_falsification.json`,
+`spectral.json`, `hessian.json`, `plasticity.json` and `permutation_null.json`).
+It carries one `claims[]` entry per pre-registered claim with `id`, `statement`,
+`predicted_direction`, `verdict`, the receipt path and `rows[]` of group-level
+statistics (`n`, `mean`, `sd`, `ci95`, paired test, effect size, group verdict).
+`artifacts/phase2/run_manifest_falsification.json` records the three
+learning-rate and pre-normalization control arms that back claim C10. Table 5 is
+generated from those rows; `artifacts/phase2/scoreboard.md` is the same content
+rendered for reading.
 
 ## Macros
 

@@ -1,3 +1,4 @@
+\pdfoutput=1
 % ternary-collapse: Combinatorial Filter Collapse in 1.58-Bit Ternary Networks.
 %
 % Numeric policy: no number is typed into this file. Every literal the prose
@@ -14,6 +15,7 @@
 
 \documentclass[11pt]{article}
 
+\usepackage[T1]{fontenc}
 \usepackage[margin=1.1in]{geometry}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs}
@@ -24,7 +26,9 @@
 \usepackage[round,authoryear]{natbib}
 \usepackage{hyperref}
 \usepackage{url}
-\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue,
+  pdftitle={Combinatorial Filter Collapse in 1.58-Bit Ternary Networks},
+  pdfauthor={Mohamed Abdullah Salahi}}
 \emergencystretch=3em
 
 \newtheorem{proposition}{Proposition}
@@ -38,7 +42,8 @@
 \input{generated/macros.tex}
 
 \title{Combinatorial Filter Collapse in 1.58-Bit Ternary Networks}
-\author{Mohamed Abdullah Salahi\\[2pt] Kafrelsheikh University}
+\author{Mohamed Abdullah Salahi\\[2pt] Kafrelsheikh University\\
+  \texttt{264395179+mohamedsalahi@users.noreply.github.com}}
 \date{}
 
 \begin{document}
@@ -76,8 +81,12 @@ $\excessMlpCifarStab$ against $\excessMlpCifarNaive$ for the naive arm, but it
 also leaves its first and last layers in FP32, so it declines to quantize the one
 layer where the collapse lives. Restricted to the layers both arms
 quantize, the naive-minus-stabilized gap on the dense network is
-$\matchGapMlpOne$ and $\matchGapMlpTwo$ over \matchGapMlpN{} seeds with every
-95\% interval spanning zero, and the matched-layer claim is inconclusive overall.
+$\matchGapMlpCifar$ on CIFAR-10 over \matchGapMlpN{} seeds with a 95\% interval
+of $[\matchGapMlpCifarLo, \matchGapMlpCifarHi]$, which spans zero, and
+$\matchGapMlpFmn$ on Fashion-MNIST with
+$[\matchGapMlpFmnLo, \matchGapMlpFmnHi]$, which does not: the matched-layer claim
+is inconclusive on CIFAR-10 and falsified with the sign reversed on
+Fashion-MNIST.
 We therefore report the apparent stabilization advantage as a quantization-scope
 artifact rather than a property of the hysteresis dead-zone or the schedule, and
 we keep the mechanism behind the first-layer concentration an open question under
@@ -294,15 +303,15 @@ orbit-reduction ratio $\Uobs/U_{D_4}$; empirical entropies and effective support
 $2^{\Hemp}$; the null quantities above; and $\rho$. Two tests attach
 significance and an interval:
 \begin{itemize}
-  \item a \textbf{slice bootstrap} (1000 resamples of the $M$ observed pattern
+  \item a \textbf{slice bootstrap} (\nBoot{} resamples of the $M$ observed pattern
   identifiers with replacement) gives a 95\% percentile interval on $\Uobs$ and
   on $\rho$;
-  \item a \textbf{parametric bootstrap} (1000 replicates of $M$ patterns from
+  \item a \textbf{parametric bootstrap} (\nBoot{} replicates of $M$ patterns from
   the matched-sparsity null) gives the one-sided
   $p=\Pr[\Unull\le \Uobs]$, the probability that an i.i.d.\ null layer is at
   least as collapsed as the observed one.
 \end{itemize}
-With 1000 replicates the smallest reportable $p$ is $\pFloor$, and strongly
+With \nBoot{} replicates the smallest reportable $p$ is $1/(\nBoot+1)=\pFloor$, and strongly
 collapsed layers are reported at that floor. Across seeds we report the mean and
 a two-sided 95\% Student-$t$ interval over \nSeedsAll{} seeds; the two intervals
 answer different questions, within-run sampling noise versus run-to-run
@@ -499,10 +508,14 @@ quantize the same layers, so the comparison is not matched. The matched-layer
 claim, restricted to the layers both arms quantize, returns an inconclusive
 overall verdict (\cTwoBVerdict) and the per-group numbers say why. On the dense
 MLP the naive-minus-stabilized gap over \matchGapMlpN{} paired seeds is
-\matchGapMlpOne{} on CIFAR-10 and \matchGapMlpTwo{} on Fashion-MNIST, with every
-95\% interval spanning zero between \matchGapMlpLo{} and \matchGapMlpHi: there
-is no difference once the two arms are compared on the same layers, so the
-stabilization advantage on the dense network is entirely accounted for by
+\matchGapMlpCifar{} on CIFAR-10 with a 95\% interval of
+$[\matchGapMlpCifarLo, \matchGapMlpCifarHi]$, which spans zero, and
+\matchGapMlpFmn{} on Fashion-MNIST with $[\matchGapMlpFmnLo, \matchGapMlpFmnHi]$,
+a strictly positive interval, so the Fashion-MNIST cell is falsified with the
+sign reversed: on those shared layers the naive arm shows slightly less collapse
+than the stabilized one. On CIFAR-10, where the interval does span
+zero, there is no difference once the two arms are compared on the same layers,
+so the stabilization advantage on the dense network is entirely accounted for by
 declining to quantize the layer where the collapse occurs. On the convolutional
 groups a gap does survive on the shared layers, \matchGapVggOne{} and
 \matchGapVggTwo, and that is the expected consequence of the same scope argument:
@@ -513,11 +526,15 @@ preserves filter diversity, but that it avoids the one place where diversity is
 lost, and the convolutional residual is a difference between layers that remain
 quantized, not a protective effect of the recipe.
 
-We attribute no mechanism for the collapse itself to hysteresis, and the
-candidate cause remains under test rather than asserted. The falsification arm
-that isolates the pre-quantization activation norm is the test we designed for
-it; until that arm reports, the first-layer concentration is a measured fact
-without an assigned cause.
+We attribute no mechanism for the collapse itself to hysteresis. The
+falsification arm that isolates the pre-quantization activation norm has
+completed on both datasets over \nSeedPrenorm{} seeds, and it still collapses:
+its mean layer collapse ratio at the final epoch is \prenormRhoCifar{} on
+CIFAR-10 and \prenormRhoFmn{} on Fashion-MNIST, with the first quantized layer
+at \prenormFirstCifar{} and \prenormFirstFmn{} against a null expectation of
+one. The pre-quantization activation norm therefore does not account for the
+first-layer concentration; the concentration remains a measured fact without an
+assigned mechanism.
 
 \subsection{D4 orbit concentration against both nulls}
 \label{sec:orbitsemp}
@@ -589,8 +606,10 @@ enrichment ratio summarizes.
 
 Figure~\ref{fig:spectral} connects the occupancy story to the geometry of the
 learned representation. Three quantities are tracked. The \emph{effective rank}
-is the SVD entropy of the centred penultimate feature matrix, a scale-free
-measure of how many directions the representation actually uses. The
+is the SVD entropy of a matrix; two such matrices appear in this paper, the
+quantized weight matrix of a layer (Fig.~\ref{fig:spectral}a, the quantity the
+pre-registered C7 claim tests) and the centred penultimate feature matrix of a
+run (Table~\ref{tab:ladder}), and they are not interchangeable. The
 \emph{top Hessian eigenvalue} measures the curvature of the loss surface around
 the converged weights. The \emph{sign-flip rate} is the fraction of ternary
 weights that change value between epochs. The spectral and Hessian probes each
@@ -613,19 +632,27 @@ basin a collapsed layer sits in: \hessSummary.
 
 The effective rank does not simply follow the pattern vocabulary, and we report
 that as a refuted pre-registered claim rather than a finding in the expected
-direction. The claim was that ternary weights would show a \emph{lower} effective
-rank than FP32; it is falsified on every dataset and both architectures. On
-CIFAR-10 the naive ternary VGG-11 ends at an effective feature rank of
-\erankVggCifarNaive{} against \erankVggCifarFp{} for the FP32 peak, a difference
-of $\erankGapCifar$ in favour of the ternary run, and on Fashion-MNIST the
-corresponding difference is $\erankGapFmn$. Pattern collapse is therefore not
-rank collapse: a layer can hold a small vocabulary of $3\times3$ filters while
-its features still span a subspace as large as, or larger than, the
-full-precision model's. The two are different failures, and only the first one is
-what the occupancy statistics measure. The companion claim that ternary and
-full-precision models differ in curvature does survive, so the geometry is not
-unchanged by quantization, it just changes in the opposite direction to the one
-the low-rank intuition predicted.
+direction. The registered claim C7 concerns the weight matrices: that ternary
+weights would show a \emph{lower} mean layer effective rank than the FP32 weight
+matrices of the matched architecture. It is falsified in every cell and with the
+sign reversed, the naive ternary weights carrying \emph{more} effective rank
+than FP32 by $\wErankGapMlpCifar$ on the CIFAR-10 MLP, $\wErankGapVggCifar$ on
+CIFAR-10 VGG-11, $\wErankGapMlpFmn$ on the Fashion-MNIST MLP and
+$\wErankGapVggFmn$ on Fashion-MNIST VGG-11. The second quantity, the effective
+rank of the penultimate features printed in Table~\ref{tab:ladder}, moves less
+uniformly: there the naive arm is higher on CIFAR-10 VGG-11, at
+\erankVggCifarNaive{} against \erankVggCifarFp{} for the FP32 peak, a gap of
+$\erankGapCifar$, and slightly lower than the FP32 peak in the other three cells,
+which end at \erankMlpCifarNaive{} against \erankMlpCifarFp{} on the CIFAR-10
+MLP, \erankMlpFmnNaive{} against \erankMlpFmnFp{} on the Fashion-MNIST MLP and
+\erankVggFmnNaive{} against \erankVggFmnFp{} on Fashion-MNIST VGG-11.
+Pattern collapse is therefore not rank collapse: a layer can hold a small
+vocabulary of $3\times3$ filters while its weights, and its features, still span
+a subspace as large as, or larger than, the full-precision model's. The two are
+different failures, and only the first one is what the occupancy statistics
+measure. The companion claim that ternary and full-precision models differ in
+curvature does survive, so the geometry is not unchanged by quantization, it just
+changes in the opposite direction to the one the low-rank intuition predicted.
 
 \subsection{The accuracy versus plasticity-loss frontier}
 \label{sec:plasticity}
@@ -704,7 +731,13 @@ Storing a trit in two bits is arithmetic, and the measurement agrees:
 \memorySummary. Nothing about that depends on the batch size or the layer, and it
 is what a deployment notices first: eight times fewer weight bytes move from
 memory per inference, and the same \nPatterns{} pattern space stays addressable
-with a byte-aligned row layout.
+with a byte-aligned row layout. One exception is visible in
+Table~\ref{tab:kernels}: the median bits per parameter track the two-bit packing,
+but the first convolutional layer is padded by the byte-aligned row layout when
+its input channel count is small, at \padBitsCifar{} bits per parameter for the
+three-channel CIFAR-10 input and \padBitsFmn{} for the single-channel
+Fashion-MNIST input, so the packing benefit there is smaller than the median
+suggests.
 
 \paragraph{Wall latency is not, anywhere we looked.}
 \latencySummary. That is not a single unlucky shape. Across \knCases{} timed
@@ -749,7 +782,7 @@ trained checkpoints, that ratio measures \knPerChanMin{} to \knPerChanMax.
 Against that definition the grouped codebook path breaks even only below a
 collapse ratio of \crossMin{} to \crossMax, with a best measured speedup of
 $\crossBestSpeedup\times$ at the most collapsed point sampled, against an analytic
-bound the kernel thread derived for the same layers. The trained filters need to
+bound derived for the same layers. The trained filters need to
 be two to six times more collapsed per channel than they are to reach that
 regime. The honest conclusion is therefore conditional and negative: packed
 ternary arithmetic buys footprint of eight to sixteen times, the grouped codebook
@@ -785,14 +818,18 @@ receipt; the statement text is the one registered before the runs completed.}
 
 \paragraph{What was refuted.}
 Two claims are falsified and both are load-bearing. The claim that ternary
-weights have a \emph{lower} effective rank than FP32 is falsified: the naive
-ternary arm ends at a higher effective feature rank than the full-precision peak
-on every dataset and architecture, by $\erankGapCifar$ on CIFAR-10 VGG-11 and
-larger elsewhere (Section~\ref{sec:spectral}). Pattern collapse is therefore not
-rank collapse, and any argument that runs through low-rank structure is not
-available to us. The claim that the collapse magnitude is invariant to the
-dataset is falsified: excess collapse differs between CIFAR-10 and Fashion-MNIST,
-so the effect is data dependent and no single number characterizes it.
+weights have a \emph{lower} effective rank than FP32 is falsified on the weight
+matrices it was registered against: the naive ternary weights carry a higher mean
+layer effective rank than FP32 in every cell, by $\wErankGapMlpCifar$ on the
+CIFAR-10 MLP, $\wErankGapVggCifar$ on CIFAR-10 VGG-11, $\wErankGapMlpFmn$ on the
+Fashion-MNIST MLP and $\wErankGapVggFmn$ on Fashion-MNIST VGG-11
+(Section~\ref{sec:spectral}). The penultimate feature rank in
+Table~\ref{tab:ladder} is a separate measurement and is higher for the ternary
+arm on CIFAR-10 VGG-11 only. Pattern collapse is therefore not rank collapse,
+and any argument that runs through low-rank structure is not available to us.
+The claim that the collapse magnitude is invariant to the dataset is falsified:
+excess collapse differs between CIFAR-10 and Fashion-MNIST, so the effect is data
+dependent and no single number characterizes it.
 
 \paragraph{What is inconclusive.}
 Three claims return an inconclusive overall verdict, and in each case the
@@ -827,8 +864,10 @@ positive and negative frequencies, so a layer that is merely sparse cannot show
 excess collapse. The seed control is the across-seed interval, reported wherever
 a claim rests on magnitude. The quantizer control is the deterministic standard
 quantizer applied to reloaded checkpoints, described in Section~\ref{sec:repro}.
-The pre-quantization activation-norm arm is the test that would identify the
-cause of the first-layer concentration; we make no causal claim in advance of it.
+The pre-quantization activation-norm arm ran on both datasets across
+\nSeedPrenorm{} seeds and does not remove the first-layer concentration
+(Section~\ref{sec:stabilisation}); beyond that measured result we make no causal
+claim about its cause.
 
 \section{Related work}
 \label{sec:related}
@@ -875,8 +914,8 @@ stack \cite{vgg} as controlled testbeds for the two weight-sharing regimes.
   at the same time, so any naive-versus-stabilized difference confounds the two.
   The matched-layer comparison in Section~\ref{sec:stabilisation} is the only
   version of that contrast we are willing to interpret.
-  \item \textbf{Bootstrap resolution.} With 1000 replicates the smallest
-  reportable $p$ is $\pFloor$; layers at that floor are reported as
+  \item \textbf{Bootstrap resolution.} With \nBoot{} replicates the smallest
+  reportable $p$ is $1/(\nBoot+1)=\pFloor$; layers at that floor are reported as
   $\le\pFloor$ rather than with a spuriously exact value.
   \item \textbf{Two datasets, ten classes.} Both are small, balanced and
   single-label, which keeps the ablation controlled but says nothing about
@@ -920,7 +959,8 @@ file.
 Quantization layers, the $3^9$ codec, the orbit canonicalizer and the null model
 live in \path{src/tcollapse/}. CIFAR-10 and Fashion-MNIST are standard public
 downloads. Checkpoints are large and are not versioned; the receipts are, and
-they contain every quantity the paper reports.
+they contain every quantity the paper reports. The code, the receipts and the
+manuscript are public at \url{https://github.com/Sifr-Dev/ternary-collapse}.
 
 \paragraph{Citations.}
 Every entry in \path{paper/references.bib} was verified against the source record

@@ -7,13 +7,13 @@
 \toprule
 Claim & Verdict \\
 \midrule
-\textbf{C1} Quantized filter slices occupy fewer 3\textasciicircum{}9 states than the matched-sparsity i.i.d. null predicts (excess collapse > 0), naive and stabilized arms, both datasets and both architectures.\newline{\footnotesize predicted $>$} & \textbf{survives} \\
+\textbf{C1} Quantized filter slices occupy fewer 3\textasciicircum{}9 states than the matched-sparsity i.i.d. null predicts (excess collapse $>$ 0), naive and stabilized arms, both datasets and both architectures.\newline{\footnotesize predicted $>$} & \textbf{survives} \\
 \textbf{C2} The naive b1.58 arm collapses more than the stabilized arm, so its collapse\_ratio is lower, same seeds.\newline{\footnotesize predicted $<$} & \textbf{survives} \\
 \textbf{C2b} The naive minus stabilized collapse gap survives on the layers both arms quantize, so it is not an artefact of the stabilized arm leaving its first and last layer in FP32.\newline{\footnotesize predicted $<$} & \textbf{inconclusive} \\
 \textbf{C3} Naive b1.58 loses accuracy against the FP32 arm on the same seed.\newline{\footnotesize predicted $<$} & \textbf{survives} \\
 \textbf{C4} The stabilized b1.58 arm recovers accuracy relative to the naive arm.\newline{\footnotesize predicted $>$} & \textbf{survives} \\
 \textbf{C5} The excess-collapse effect is not specific to the harder dataset: the cifar10 minus fmnist difference in excess collapse is compatible with zero.\newline{\footnotesize predicted $=0$} & \textbf{falsified} \\
-\textbf{C6} Observed D4 orbit occupancy is more concentrated than spatially permuted copies of the same filters (enrichment ratio > 1), so the concentration carries real 2D arrangement and not only marginal weight statistics.\newline{\footnotesize predicted $>$} & \textbf{inconclusive} \\
+\textbf{C6} Observed D4 orbit occupancy is more concentrated than spatially permuted copies of the same filters (enrichment ratio $>$ 1), so the concentration carries real 2D arrangement and not only marginal weight statistics.\newline{\footnotesize predicted $>$} & \textbf{inconclusive} \\
 \textbf{C6b} Orbit concentration also beats the spatial-permutation null when sign inversion is quotiented out (D4 x Z2), so the effect is not an artefact of sign balance inside the filters.\newline{\footnotesize predicted $>$} & \textbf{inconclusive} \\
 \textbf{C7} Quantized weights have lower mean layer effective rank than the FP32 weights of the matched architecture.\newline{\footnotesize predicted $<$} & \textbf{falsified} \\
 \textbf{C8} The empirical-risk Hessian trace per parameter of the naive b1.58 arm differs from the FP32 arm at matched architecture and data.\newline{\footnotesize predicted $\neq 0$} & \textbf{survives} \\
