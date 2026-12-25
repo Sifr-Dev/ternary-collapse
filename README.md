@@ -101,3 +101,8 @@ needed to rebuild the paper.
 - `artifacts/arxiv_submission.tar.gz`: the arXiv source bundle built from the
   same sources
 - `kernels/`: the Triton kernel definitions, test cases and the oracle harness
+
+## License and author
+
+MIT licensed, see `LICENSE`. Written by Mohamed Abdullah Salahi
+(mohamed@salahi.dev).
