@@ -1,8 +1,12 @@
 [project]
 name = "ternary-collapse"
 version = "0.1.0"
-description = "1.58-bit ternary quantization telemetry harness and Week 1 ablation study (MLP + VGG-11 on CIFAR-10 / Fashion-MNIST)"
+description = "1.58-bit ternary quantization telemetry and filter-collapse analysis (MLP and VGG-11 on CIFAR-10 and Fashion-MNIST)"
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Mohamed Abdullah Salahi", email = "mohamed@salahi.dev" },
+]
 requires-python = ">=3.11,<3.13"
 
 dependencies = [

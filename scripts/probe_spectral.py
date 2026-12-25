@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Spectral geometry and Hessian probes (Phase 2).
+"""Spectral geometry and Hessian probes.
 
 Two probe families, both run on saved checkpoints:
 
@@ -28,12 +28,12 @@ Two probe families, both run on saved checkpoints:
      * Hutchinson trace estimate with 16 Rademacher probes: mean(v^T H v).
    Reported in absolute terms and per parameter.
 
-Both modes are GPU work and must be run under the crew GPU lock.
+Both modes are GPU work and should be run under the shared GPU lock.
 
 Usage (bounded probe batch, one GPU process):
-    flock -w 3600 /home/sifr/.cache/ternary-gpu.lock \
+    flock -w 3600 "$TERNARY_GPU_LOCK" \
       uv run python scripts/probe_spectral.py --mode both \
-        --roots results/phase2_core --snapshot-seed 256 --hessian-seeds 42,256
+        --roots results/multiseed --snapshot-seed 256 --hessian-seeds 42,256
 """
 from __future__ import annotations
 
@@ -305,9 +305,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", default="both", choices=["spectral", "hessian", "both"])
-    ap.add_argument("--roots", nargs="+", default=["results", "results/phase2_core"],
+    ap.add_argument("--roots", nargs="+", default=["results", "results/multiseed"],
                     help="later roots win on duplicate keys, so the post prev_q-fix "
-                         "phase2_core sweep supersedes the committed seed-42 checkpoints")
+                         "multi-seed sweep supersedes the committed seed-42 checkpoints")
     ap.add_argument("--datasets", default="cifar10,fmnist")
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--snapshot-seed", type=int, default=256,
@@ -323,8 +323,8 @@ def main(argv=None) -> int:
     ap.add_argument("--n-images", type=int, default=512)
     ap.add_argument("--power-iters", type=int, default=20)
     ap.add_argument("--hutchinson", type=int, default=16)
-    ap.add_argument("--out-spectral", default="artifacts/phase2/spectral.json")
-    ap.add_argument("--out-hessian", default="artifacts/phase2/hessian.json")
+    ap.add_argument("--out-spectral", default="artifacts/receipts/spectral.json")
+    ap.add_argument("--out-hessian", default="artifacts/receipts/hessian.json")
     args = ap.parse_args(argv)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

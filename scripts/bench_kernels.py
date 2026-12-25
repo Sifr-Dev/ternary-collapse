@@ -33,8 +33,8 @@ Stages
 
 Usage
 -----
-    flock -w 5400 /home/sifr/.cache/ternary-gpu.lock \
-        timeout 280 /home/sifr/ternary-collapse/.venv/bin/python \
+    flock -w 5400 "$TERNARY_GPU_LOCK" \
+        timeout 280 .venv/bin/python \
         scripts/bench_kernels.py --stage mm --reps 50
 """
 
@@ -76,9 +76,9 @@ torch.backends.cuda.matmul.allow_tf32 = False
 torch.backends.cudnn.allow_tf32 = False
 
 DEVICE = "cuda"
-DEFAULT_OUT = "artifacts/phase2/kernels/latency.json"
-SWEEP_OUT = "artifacts/phase2/kernels/crossover.json"
-ORACLE = "artifacts/phase2/kernels/oracle.json"
+DEFAULT_OUT = "artifacts/receipts/kernels/latency.json"
+SWEEP_OUT = "artifacts/receipts/kernels/crossover.json"
+ORACLE = "artifacts/receipts/kernels/oracle.json"
 
 SWEEP_U_FRACS = (None, 0.75, 0.5, 0.25, 0.1875, 0.125, 0.09375, 0.0625, 0.0469, 0.03125, 0.0156)
 

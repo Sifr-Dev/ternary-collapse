@@ -41,8 +41,8 @@ Pack/unpack:
 
 Usage
 -----
-    flock -w 3600 /home/sifr/.cache/ternary-gpu.lock \
-        /home/sifr/ternary-collapse/.venv/bin/python scripts/kernel_oracle.py
+    flock -w 3600 "$TERNARY_GPU_LOCK" \
+        .venv/bin/python scripts/kernel_oracle.py
 """
 
 import argparse
@@ -317,7 +317,7 @@ def oracle_real(device, results):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="artifacts/phase2/kernels/oracle.json")
+    ap.add_argument("--out", default="artifacts/receipts/kernels/oracle.json")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--batches", default="1,16")
     ap.add_argument("--skip-real", action="store_true")

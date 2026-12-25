@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ground-truth validation of the spatial-permutation null (Phase 2).
+"""Ground-truth validation of the spatial-permutation null.
 
 The permutation null is the probe that decides whether observed D4 orbit
 concentration reflects real 2D geometry or only marginal weight statistics, so
@@ -130,7 +130,7 @@ def main(argv=None) -> int:
     ap.add_argument("--p-pos", dest="p_pos", type=float, default=0.20)
     ap.add_argument("--p-neg", dest="p_neg", type=float, default=0.20)
     ap.add_argument("--noise", type=float, default=0.15)
-    ap.add_argument("--out", default="artifacts/phase2/null_validation.json")
+    ap.add_argument("--out", default="artifacts/receipts/null_validation.json")
     args = ap.parse_args(argv)
 
     rng = np.random.default_rng(4242)

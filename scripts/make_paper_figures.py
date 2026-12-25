@@ -6,19 +6,19 @@ is allowed to print.
 
 Receipt roots, in priority order
 --------------------------------
-1. artifacts/phase2/            Phase 2 multi-seed receipts (core + kernels)
+1. artifacts/receipts/            multi-seed receipts (core + kernels)
 2. results/                     committed single-seed receipts (seed 42)
 
-The Phase 2 receipts are preferred wherever they exist, so a figure upgrades
-from single-seed to multi-seed automatically once the sibling branches land.
+The multi-seed receipts are preferred wherever they exist, so a figure upgrades
+from single-seed to multi-seed automatically once those receipts are present.
 Which source and how many seeds fed each panel is recorded in
 paper/generated/provenance.tex and in the per-figure comments.
 
 Receipt discovery is by content, not by path: any JSON under the roots is
 classified by its top-level "kind" field, else by filename, else by the shape
 of its keys. Figures read a generic list-of-records table, so a receipt only
-needs the columns it claims, under any of the accepted key aliases listed in
-paper/RECEIPT_CONTRACT.md.
+needs the columns it claims, under any of the accepted key aliases in the
+receipt adapters below.
 
 Outputs
 -------
@@ -35,7 +35,7 @@ Usage
     python scripts/make_paper_figures.py --dump          # print the receipt index
 
 --from-receipts performs no training and no checkpoint reload; it is the fast
-path used by scripts/reproduce_phase2.sh and by the final figure regeneration.
+path used by scripts/reproduce.sh and by the final figure regeneration.
 """
 from __future__ import annotations
 
@@ -62,10 +62,10 @@ def set_outputs(base):
     FIGDIR = os.path.join(base, "figures")
     GENDIR = os.path.join(base, "generated")
     TABDIR = os.path.join(GENDIR, "tables")
-ARTIFACT_ROOT = os.path.join(REPO, "artifacts", "phase2")
-# Phase 2 receipts also land beside the runs while a sweep is in flight; both
-# trees are scanned, artifacts/phase2 first.
-EXTRA_RECEIPT_ROOTS = [os.path.join(REPO, "results", "phase2_core")]
+ARTIFACT_ROOT = os.path.join(REPO, "artifacts", "receipts")
+# Multi-seed receipts also land beside the runs while a sweep is in flight; both
+# trees are scanned, artifacts/receipts first.
+EXTRA_RECEIPT_ROOTS = [os.path.join(REPO, "results", "multiseed")]
 RESULTS_ROOT = os.path.join(REPO, "results")
 
 
@@ -421,7 +421,7 @@ def trajectories_from_committed(datasets=None, families=None):
     out = []
     seen = set()
     patterns = []
-    sweep_root = os.path.join(RESULTS_ROOT, "phase2_core")
+    sweep_root = os.path.join(RESULTS_ROOT, "multiseed")
     if os.path.isdir(sweep_root):
         patterns.append(os.path.join(sweep_root, "*", "*", "*", "seed_*", "metrics.jsonl"))
     patterns.append(os.path.join(RESULTS_ROOT, "*", "*", "*", "seed_*", "metrics.jsonl"))
@@ -436,7 +436,7 @@ def trajectories_from_committed(datasets=None, families=None):
             continue
         if families and family not in families:
             continue
-        if dataset == "phase2_core":
+        if dataset == "multiseed":
             continue
         if (dataset, family, run, seed) in seen:
             continue
@@ -463,7 +463,7 @@ def trajectories_from_committed(datasets=None, families=None):
 
 
 def trajectories_from_receipts(rc):
-    """Per-epoch trajectories from artifacts/phase2 telemetry receipts.
+    """Per-epoch trajectories from artifacts/receipts telemetry receipts.
 
     Accepts either
       {"kind": "telemetry", "runs": [{"dataset","family","run_id","seed",
@@ -512,7 +512,7 @@ def trajectories_from_receipts(rc):
 
 
 def all_trajectories(rc):
-    """Phase 2 receipt trajectories where present, committed ones as backfill."""
+    """Multi-seed receipt trajectories where present, committed ones as backfill."""
     have = trajectories_from_receipts(rc)
     committed = trajectories_from_committed()
     keys = {(t.dataset, t.family, t.run, t.seed) for t in have}
@@ -792,7 +792,7 @@ def _top_motif_gallery(trajs=None):
         rid = HEADLINE[fam]["naive"]
         for ds in DATASETS:
             path = None
-            for root in (os.path.join(RESULTS_ROOT, "phase2_core"), RESULTS_ROOT):
+            for root in (os.path.join(RESULTS_ROOT, "multiseed"), RESULTS_ROOT):
                 cand = os.path.join(root, ds, fam, rid, "seed_42", "metrics.jsonl")
                 if os.path.exists(cand):
                     path = cand
@@ -1445,7 +1445,7 @@ def accuracy_matrix():
                "packed_2bit_weight_mb", "fp32_weight_mb")
     out = {m: {} for m in metrics}
     srcs = []
-    sweep_root = os.path.join(RESULTS_ROOT, "phase2_core")
+    sweep_root = os.path.join(RESULTS_ROOT, "multiseed")
     for ds in DATASETS:
         for fam, ladder in LADDERS.items():
             for run in ladder:
@@ -1471,7 +1471,7 @@ def accuracy_matrix():
 
 
 def multiseed_accuracy(rc):
-    """Accuracy table from Phase 2 receipts when they carry accuracy per seed."""
+    """Accuracy table from the multi-seed receipts when they carry accuracy per seed."""
     rows, notes = rc.records("telemetry")
     out = {}
     for r in rows:
@@ -1540,7 +1540,7 @@ def table_main_results(acc, acc_src, ms_acc, ms_src):
 
 
 def telemetry_layers(rc):
-    """Per-run layer telemetry from the Phase 2 receipt, else the committed one."""
+    """Per-run layer telemetry from the multi-seed receipt, else the committed one."""
     runs = []
     for entry in rc.of("telemetry"):
         data = entry["data"]
@@ -1560,8 +1560,8 @@ def telemetry_layers(rc):
                     "src": entry["rel"],
                 })
     if runs:
-        return runs, "phase2"
-    path = os.path.join(RESULTS_ROOT, "phase2_telemetry.json")
+        return runs, "receipts"
+    path = os.path.join(RESULTS_ROOT, "telemetry.json")
     data = _load_json(path) if os.path.exists(path) else None
     if data and isinstance(data.get("runs"), list):
         for run in data["runs"]:
@@ -2071,7 +2071,7 @@ def cross_seed_macros(ctx, rc):
 
 
 def scoreboard_claims(rc):
-    """Falsification claims from the Phase 2 scoreboard receipt."""
+    """Falsification claims from the claim scoreboard receipt."""
     for entry in rc.of("falsification"):
         data = entry["data"]
         if isinstance(data, dict) and isinstance(data.get("claims"), list):
@@ -2175,7 +2175,7 @@ def weight_erank_macros(ctx, rc):
 
 def falsification_collapse_macros(ctx):
     """Final-epoch collapse telemetry of the pre-quantization-norm arm."""
-    root = os.path.join(RESULTS_ROOT, "phase2_core_falsification")
+    root = os.path.join(RESULTS_ROOT, "control-arms")
     for ds, tag in (("cifar10", "Cifar"), ("fmnist", "Fmn")):
         means, firsts = [], []
         for seed in (42, 137, 256):
@@ -2737,11 +2737,11 @@ def build_context(rc, acc, ms_acc, trajs, collapse_rows, tele_runs):
 # self-test: synthetic receipts, to prove the adapters before the real ones land
 # --------------------------------------------------------------------------
 def write_synthetic_receipts(root):
-    """Write one receipt per kind with the shape the sibling threads emit.
+    """Write one synthetic receipt per kind with the shape the real receipts carry.
 
-    The shapes mirror scripts/phase2_telemetry.py, scripts/probe_permutation_null.py,
+    The shapes mirror scripts/analyze_telemetry.py, scripts/probe_permutation_null.py,
     scripts/probe_spectral.py, scripts/probe_plasticity.py and
-    scripts/bench_kernels.py on feat/phase2-core and feat/phase2-kernels, so the
+    scripts/bench_kernels.py on the multi-seed and kernel branches, so the
     self-test exercises the same keys the real artifacts will carry.
     """
     rng = np.random.default_rng(7)
@@ -2761,7 +2761,7 @@ def write_synthetic_receipts(root):
                 "parametric_bootstrap": {"n_boot": 1000, "p_value_le_obs": 0.001,
                                          "null_U_mean": raw / cr}}
 
-    # ---- multiseed telemetry (phase2_telemetry.py) ----
+    # ---- multiseed telemetry (analyze_telemetry.py) ----
     runs = []
     for ds in ("cifar10", "fmnist"):
         for fam, names in (("mlp", ["hidden_blocks.0.0", "hidden_blocks.1.0",
@@ -2820,14 +2820,14 @@ def write_synthetic_receipts(root):
                              "matched-sparsity i.i.d. null predicts.",
                 "metric": "weighted_excess_collapse", "predicted_direction": "gt",
                 "verdict": "supported", "verdict_group": "cifar10|mlp|m6_b158_naive",
-                "receipt": "artifacts/phase2/multiseed_telemetry.json", "rows": []},
+                "receipt": "artifacts/receipts/multiseed_telemetry.json", "rows": []},
                {"id": "C2b_naive_more_collapse_matched_layers",
                 "statement": "The naive minus stabilized collapse gap survives on the "
                              "layers both arms quantize.",
                 "metric": "collapse_ratio, matched layers, paired by seed",
                 "predicted_direction": "lt", "verdict": "refuted",
                 "verdict_group": "cifar10|mlp|matched_layers_naive_minus_stab",
-                "receipt": "artifacts/phase2/multiseed_telemetry.json", "rows": rows},
+                "receipt": "artifacts/receipts/multiseed_telemetry.json", "rows": rows},
                {"id": "C3_naive_accuracy_cost",
                 "statement": "Naive b1.58 loses accuracy against the FP32 arm.",
                 "metric": "best_val_acc, paired by seed", "predicted_direction": "lt",
@@ -3100,7 +3100,7 @@ def write_synthetic_runs(res_root):
             for run in ladder:
                 is_fp32 = "fp32" in run
                 for seed in (42, 137, 256, 512, 1024):
-                    base = os.path.join(res_root, "phase2_core", ds, fam, run,
+                    base = os.path.join(res_root, "multiseed", ds, fam, run,
                                         f"seed_{seed}")
                     os.makedirs(base, exist_ok=True)
                     rng = np.random.default_rng(seed + len(run))
@@ -3157,7 +3157,7 @@ def self_test():
     set_outputs(out)
     set_results_root(res)
     rc = Receipts([root])
-    trajs, n_phase2, n_committed = all_trajectories(rc)
+    trajs, n_receipt, n_committed = all_trajectories(rc)
     acc, acc_src = accuracy_matrix()
     ms_acc, ms_src = multiseed_accuracy(rc)
     fig1_collapse_over_training(rc, trajs)
@@ -3179,7 +3179,7 @@ def self_test():
     print(f"\nself-test receipts: {root}")
     print(f"self-test run tree: {res}")
     print(f"self-test output:   {out}")
-    print(f"trajectories: {n_phase2} from receipts, {n_committed} backfill")
+    print(f"trajectories: {n_receipt} from receipts, {n_committed} backfill")
     print(f"seeds: {ctx.get('nSeedsAll')} ({ctx.get('seedList')})")
     if pending:
         print("undrawn panels:")
@@ -3200,8 +3200,8 @@ def main(argv=None):
     ap.add_argument("--from-receipts", action="store_true",
                     help="fast path: regenerate figures and tables from saved receipts")
     ap.add_argument("--receipts", default=ARTIFACT_ROOT,
-                    help="comma separated Phase 2 receipt roots "
-                         "(default artifacts/phase2, then results/phase2_core)")
+                    help="comma separated receipt roots "
+                         "(default artifacts/receipts, then results/multiseed)")
     ap.add_argument("--strict", action="store_true",
                     help="exit nonzero if any figure panel lacks a receipt")
     ap.add_argument("--dump", action="store_true", help="print the receipt index and exit")
@@ -3225,7 +3225,7 @@ def main(argv=None):
         print(rc.dump())
         return 0
 
-    trajs, n_phase2, n_committed = all_trajectories(rc)
+    trajs, n_receipt, n_committed = all_trajectories(rc)
     acc, acc_src = accuracy_matrix()
     ms_acc, ms_src = multiseed_accuracy(rc)
 
@@ -3256,7 +3256,7 @@ def main(argv=None):
     write_macros(ctx)
     write_provenance(rc, trajs, [])
 
-    print(f"\nreceipts: {n_phase2} Phase 2 trajectories, "
+    print(f"\nreceipts: {n_receipt} receipt trajectories, "
           f"{n_committed} committed backfill trajectories; "
           f"layer telemetry from {tele_origin}")
     print(f"seeds in headline runs: {ctx['nSeedsAll']} ({ctx['seedList']})")

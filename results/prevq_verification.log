@@ -1,0 +1,11 @@
+# prev_q persistence fix verification receipt
+# generated: 2026-12-22T08:21:17+02:00  git: 25e0802 branch: main
+# smoke checkpoints from: uv run python scripts/run_multiseed.py --seeds 998 --smoke
+# command: uv run python scripts/verify_prevq_persistence.py
+---
+post-fix checkpoint: results/smoke/fmnist/vgg11/v7_b158_stabilized/seed_998/checkpoints/last.pt
+  buffer keys in state_dict: prev_q=7, _prev_q_initialized=7
+  reload check: missing=0 (buffer keys only), unexpected=0
+  stabilized layers: 7; all serve persisted prev_q bit-for-bit; 7 differ from a standard-quantizer recomputation (proving prev_q, not W, drives inference)
+pre-fix checkpoint (results/cifar10/mlp/m7_b158_stabilized/seed_42): loads via analyze_telemetry.load_run; checkpoint_has_prev_q=False (expected False)
+PREV_Q VERIFICATION: PASS

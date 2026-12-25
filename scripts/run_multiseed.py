@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Resumable multi-seed sweep driver for the ternary-collapse Phase 2 sprint.
+"""Resumable multi-seed sweep driver for the ternary-collapse study.
 
-The committed results are single-seed (seed 42). Phase 2 needs five seeds
+The committed results are single-seed (seed 42). The five-seed comparison needs
 {42, 137, 256, 512, 1024} on both datasets for the six headline runs:
 
   MLP:  m5_aug_smooth_fp32_peak (FP32 reference), m6_b158_naive, m7_b158_stabilized
@@ -9,13 +9,13 @@ The committed results are single-seed (seed 42). Phase 2 needs five seeds
 
 This driver owns the sweep bookkeeping:
 
-  * a resumable manifest (artifacts/phase2/run_manifest.json) with one record
+  * a resumable manifest (artifacts/receipts/run_manifest.json) with one record
     per run: git sha, seed, dataset, family/run id, hyperparameter hash, wall
     seconds, peak VRAM, status and receipt paths;
   * completed runs are skipped on re-entry, failed or interrupted runs are
     restarted cleanly (a training run is atomic: it rewrites its own run dir);
   * every training run is launched as a separate subprocess wrapped in
-    `flock -w 3600 /home/sifr/.cache/ternary-gpu.lock`, so the shared GPU is
+    `flock -w 3600 $TERNARY_GPU_LOCK`, so the shared GPU is
     held for exactly one training run at a time.
 
 Runs write to <out-root>/<dataset>/<family>/<run>/seed_<seed>/, which keeps the
@@ -37,6 +37,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,8 +65,9 @@ CONFIG_DIR = {"headline": {"mlp": "week1_mlp", "vgg11": "week1_vgg"},
               "falsification": {"mlp": "falsification", "vgg11": "falsification"}}
 EPOCHS = {("mlp", "cifar10"): 60, ("mlp", "fmnist"): 35,
           ("vgg11", "cifar10"): 80, ("vgg11", "fmnist"): 40}
-GPU_LOCK = "/home/sifr/.cache/ternary-gpu.lock"
-ARTIFACTS = ROOT / "artifacts" / "phase2"
+GPU_LOCK = os.environ.get("TERNARY_GPU_LOCK",
+                      os.path.join(tempfile.gettempdir(), "gpu-queue.lock"))
+ARTIFACTS = ROOT / "artifacts" / "receipts"
 
 
 def rel(p: Path) -> str:
@@ -156,7 +158,7 @@ def progress_md(man: dict, out_root: Path) -> str:
     walls = [r["wall_s"] for r in done if r.get("wall_s")]
     mean_wall = sum(walls) / len(walls) if walls else 0.0
     lines = [
-        "# Phase 2 core sweep progress",
+        "# Multi-seed sweep progress",
         "",
         f"Updated: {now()}  ",
         f"Code sha: {man.get('code_sha')}  ",
@@ -217,7 +219,7 @@ def main(argv=None) -> int:
         suf = "_falsification"
     else:
         suf = ""
-    args.out_root = args.out_root or str(ROOT / "results" / f"phase2_core{suf}")
+    args.out_root = args.out_root or str(ROOT / "results" / f"multiseed{suf}")
     args.manifest = args.manifest or str(ARTIFACTS / f"run_manifest{suf}.json")
     args.progress = args.progress or str(ARTIFACTS / f"PROGRESS{suf}.md")
     args.log_dir = args.log_dir or str(ARTIFACTS / f"logs{suf}")
@@ -238,7 +240,7 @@ def main(argv=None) -> int:
     code_sha = git_head()
     protocol = {
         "suite": args.suite,
-        "purpose": ("Phase 2 five-seed headline sweep (re-runs seed 42 post prev_q fix)"
+        "purpose": ("Five-seed headline sweep (re-runs seed 42 post prev_q fix)"
                     if args.suite == "headline" else
                     "Falsification: learning-rate sensitivity of the collapse (naive b1.58 arm)"),
         "seeds": seeds, "datasets": datasets, "families": fams,

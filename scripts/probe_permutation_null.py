@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Spatial-permutation null for D4 orbit concentration (Phase 2 probe).
+"""Spatial-permutation null for D4 orbit concentration.
 
 Question this probe answers
 ---------------------------
@@ -50,7 +50,7 @@ common permutation of the nine positions for every filter of the layer).
 
 Both null modes are reported and both are validated on synthetic layers with
 known ground truth by scripts/probe_null_validation.py (receipt:
-artifacts/phase2/null_validation.json). On a composition-matched but
+artifacts/receipts/null_validation.json). On a composition-matched but
 spatially unstructured synthetic layer neither mode produces false positives,
 and on a synthetic layer with genuine 2D geometry both reject (p = 0.003) with
 the per-filter mode carrying the larger effect (R = 3.07 against R = 1.34 for
@@ -324,9 +324,9 @@ def _analyse_run_task(task) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--roots", nargs="+", default=["results", "results/phase2_core"],
+    ap.add_argument("--roots", nargs="+", default=["results", "results/multiseed"],
                     help="later roots win on duplicate keys, so the post prev_q-fix "
-                         "phase2_core sweep supersedes the committed seed-42 checkpoints")
+                         "multi-seed sweep supersedes the committed seed-42 checkpoints")
     ap.add_argument("--datasets", default="cifar10,fmnist")
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--seeds", default="")
@@ -336,7 +336,7 @@ def main(argv=None) -> int:
                     help="primary null: per-layer common permutation, per-filter "
                          "independent, or both")
     ap.add_argument("--workers", type=int, default=1)
-    ap.add_argument("--out", default="artifacts/phase2/permutation_null.json")
+    ap.add_argument("--out", default="artifacts/receipts/permutation_null.json")
     args = ap.parse_args(argv)
 
     datasets = [s for s in args.datasets.split(",") if s.strip()]

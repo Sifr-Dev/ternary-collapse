@@ -1,0 +1,4 @@
+exit=0 log=artifacts/receipts/logs/plasticity.log
+  fmnist/vgg11/v7_b158_stabilized/seed_42 subset5: static=0.9424 retention=0.4696 task_acc=0.9392 flip=0.1339 drift=0.4157 (28s)
+  fmnist/vgg11/v7_b158_stabilized/seed_42 noise: static=0.9424 retention=0.8713 task_acc=0.9069 flip=0.1856 drift=0.6574 (60s)
+wrote artifacts/receipts/plasticity.json

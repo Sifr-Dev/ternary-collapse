@@ -13,10 +13,10 @@ source is therefore synthetic: gaussian weights passed through the exact
 quantizer the layers use (``tcollapse.quant.ops.quantize_weight``), which
 reproduces the marginal statistics of the trained ternary weights
 (zero fraction about 0.34, positive and negative about 0.33 each; measured on
-the committed seed-42 runs, see ``results/phase2_telemetry.json``). Kernel
+the committed seed-42 runs, see ``results/telemetry.json``). Kernel
 latency depends on shape, dtype and the number of nonzeros, not on learned
 structure, so synthetic weights are valid for timing; this is stated in
-``artifacts/phase2/kernels/README.md`` and in the completion report. When
+``artifacts/receipts/kernels/README.md`` and in the completion report. When
 checkpoints do appear, ``real_ternary_layers`` picks them up and the oracle
 re-runs on the trained weights.
 
@@ -49,11 +49,11 @@ from tcollapse.quant.ops import compute_gamma, standard_quantize_int  # noqa: E4
 
 BATCHES = (1, 16, 64, 256)
 
-# Checkpoints are gitignored, so a git worktree does not contain them: the
-# oracle also looks in the main shared clone (overridable for other layouts).
-CHECKPOINT_ROOTS = tuple(dict.fromkeys([
-    _REPO, os.environ.get("TERNARY_REPO", "/home/sifr/ternary-collapse"),
-]))
+# Checkpoints are gitignored, so a checkout does not contain them; TERNARY_REPO
+# points at another checkout that does.
+CHECKPOINT_ROOTS = tuple(dict.fromkeys(
+    p for p in (os.environ.get("TERNARY_REPO"), _REPO) if p
+))
 IMAGE_SIZE = {"cifar10": 32, "fmnist": 28}
 INPUT_DIM = {"cifar10": 3072, "fmnist": 784}
 IN_CHANNELS = {"cifar10": 3, "fmnist": 1}
@@ -111,9 +111,9 @@ def real_ternary_layers(dataset: str, family: str, scale_mode: str = "absmean") 
     paths = []
     for root in CHECKPOINT_ROOTS:
         for pattern in (
-            os.path.join(root, "results", "phase2_core", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
+            os.path.join(root, "results", "multiseed", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
             os.path.join(root, "results", dataset, family, "*b158*", "seed_*", "checkpoints", "last.pt"),
-            os.path.join(root, "artifacts", "phase2", "**", "*b158*", "seed_*", "checkpoints", "last.pt"),
+            os.path.join(root, "artifacts", "receipts", "**", "*b158*", "seed_*", "checkpoints", "last.pt"),
         ):
             paths.extend(sorted(glob.glob(pattern)))
     out = []
@@ -228,7 +228,7 @@ def measured_collapse_reference() -> list[dict]:
     """Per-layer collapse ratios measured on the committed seed-42 runs."""
     import json
 
-    path = os.path.join(_REPO, "results", "phase2_telemetry.json")
+    path = os.path.join(_REPO, "results", "telemetry.json")
     if not os.path.exists(path):
         return []
     with open(path) as f:

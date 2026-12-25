@@ -1,4 +1,0 @@
-exit=0 log=artifacts/phase2/logs/spectral.log
-  fmnist/vgg11/v7_b158_stabilized/seed_256 snapshot=39 done
-  fmnist/vgg11/v7_b158_stabilized/seed_256 snapshot=final done
-wrote /home/sifr/ternary-collapse/artifacts/phase2/spectral.json

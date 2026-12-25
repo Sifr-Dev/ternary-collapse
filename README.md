@@ -7,15 +7,14 @@ The study compares two weight-sharing regimes under 1.58-bit quantization
 (weights in {-1, 0, +1}): a dense four-layer MLP (`BitLinear`) and VGG-11 with
 3x3 ternary convolutions (`BitConv2d`), on CIFAR-10 and Fashion-MNIST, across
 six arms and five seeds (60 runs). Every number in the paper is computed from
-saved checkpoints and receipts under `artifacts/phase2/`: `3^9` filter-pattern
+saved checkpoints and receipts under `artifacts/receipts/`: `3^9` filter-pattern
 occupancy against a matched-sparsity null, D4 orbit canonicalization against a
 spatial-permutation null, spectral and Hessian probes, a plasticity probe, and
 a set of packed-ternary Triton kernels.
 
 The manuscript is `paper/main.pdf` (19 pages). Its figures, tables and prose
 numbers are generated from those receipts by `scripts/make_paper_figures.py`;
-the per-claim verdicts are in `artifacts/phase2/scoreboard.json`, and the full
-per-claim report is `artifacts/phase2/PHASE2_REPORT.md`.
+the per-claim verdicts are in `artifacts/receipts/scoreboard.json`.
 
 ## Headline findings
 
@@ -31,10 +30,13 @@ stabilization. The reading that stabilization reduces collapse is falsified:
 the stabilized configuration sets `quant_first_last=false`, so all of the
 difference sits in the one layer the naive arm quantizes and the stabilized arm
 does not (`hidden_blocks.0.0`, collapse ratio 0.623 against 1.000 in the deeper
-layers). On the layers both arms quantize the paired gaps are within 0.002 and
-every interval spans zero (claim C2b, inconclusive). The collapse sits in the
-widest, first quantized layer, which is the layer a quantization scope change
-removes.
+layers). On the layers both arms quantize (claim C2b) the CIFAR-10 MLP gap is
++0.0006 [-0.0007, 0.0019], which spans zero and is inconclusive, while the
+Fashion-MNIST MLP gap is +0.0016 [0.0006, 0.0026], significant in the opposite
+direction: on the shared layers the stabilized arm shows marginally more
+collapse than the naive one. The two VGG-11 cells keep gaps of -0.0426 and
+-0.0314. The collapse sits in the widest, first quantized layer, which is the
+layer a quantization scope change removes.
 
 ### 2. D4 orbit concentration is convolutional and local in depth
 
@@ -65,12 +67,12 @@ this is a performance result rather than a correctness one.
 ```bash
 uv sync
 uv run pytest -v
-./scripts/reproduce_phase2.sh --from-receipts
+./scripts/reproduce.sh --from-receipts
 ```
 
-`reproduce_phase2.sh --from-receipts` is CPU only. It regenerates the five
+`reproduce.sh --from-receipts` is CPU only. It regenerates the five
 paper figures as vector PDF, SVG and PNG, the LaTeX tables and the number
-macros from the receipts under `artifacts/phase2/`, compiles `paper/main.tex`
+macros from the receipts under `artifacts/receipts/`, compiles `paper/main.tex`
 with `latexmk`, then runs the audit: no LaTeX errors, no undefined references
 or citations, no missing macro values, no pending receipts, no negative zero,
 no U+2014, no overfull hbox, and every `\input` target present. It exits
@@ -91,9 +93,11 @@ needed to rebuild the paper.
   the permutation null and the spectral probe
 - `results/<dataset>/<family>/<run>/seed_<seed>/`: per-run summaries and
   checkpoints
-- `artifacts/phase2/`: the receipts the paper is built from, including the
+- `artifacts/receipts/`: the receipts the paper is built from, including the
   multi-seed telemetry, permutation null, spectral, Hessian and plasticity
   probes, the kernel receipts under `kernels/`, the run manifests, and the
   scoreboard
-- `paper/`: manuscript, figures, generated tables and macros, bibliography,
-  the citation audit and the receipt contract
+- `paper/`: manuscript, figures, generated tables and macros, bibliography
+- `artifacts/arxiv_submission.tar.gz`: the arXiv source bundle built from the
+  same sources
+- `kernels/`: the Triton kernel definitions, test cases and the oracle harness

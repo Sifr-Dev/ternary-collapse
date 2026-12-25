@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plasticity-loss probe: warm-start adaptation of trained checkpoints (Phase 2).
+"""Plasticity-loss probe: warm-start adaptation of trained checkpoints.
 
 For each trained headline checkpoint we warm-start a short adaptation to a new
 task and measure how much of the old behaviour survives (retention) and how far
@@ -33,8 +33,8 @@ Protocol per probe:
        dead_zone_frac     : fraction of |u| inside the dead zone
      plus per-layer flip rates, and the run's peak VRAM for the probe batch.
 
-GPU work: run under the crew GPU lock.
-    flock -w 3600 /home/sifr/.cache/ternary-gpu.lock \
+GPU work: run under the shared GPU lock.
+    flock -w 3600 "$TERNARY_GPU_LOCK" \
       uv run python scripts/probe_plasticity.py --seeds 42 --epochs 5
 """
 from __future__ import annotations
@@ -317,9 +317,9 @@ def discover(roots, datasets, families, seeds):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--roots", nargs="+", default=["results", "results/phase2_core"],
+    ap.add_argument("--roots", nargs="+", default=["results", "results/multiseed"],
                     help="later roots win on duplicate keys, so the post prev_q-fix "
-                         "phase2_core sweep supersedes the committed seed-42 checkpoints")
+                         "multi-seed sweep supersedes the committed seed-42 checkpoints")
     ap.add_argument("--datasets", default="cifar10,fmnist")
     ap.add_argument("--families", default="mlp,vgg11")
     ap.add_argument("--seeds", default="42")
@@ -327,7 +327,7 @@ def main(argv=None) -> int:
     ap.add_argument("--epochs", type=int, default=5)
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"],
                     help="cpu is for smoke validation only, the headline run uses the GPU")
-    ap.add_argument("--out", default="artifacts/phase2/plasticity.json")
+    ap.add_argument("--out", default="artifacts/receipts/plasticity.json")
     args = ap.parse_args(argv)
 
     device = "cuda" if (args.device == "auto" and torch.cuda.is_available()) else args.device

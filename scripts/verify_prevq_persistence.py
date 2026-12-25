@@ -9,7 +9,7 @@ Checks, in order:
      layers where the two differ, differs from a standard-quantizer
      recomputation, proving prev_q rather than W drives inference).
   2. A pre-fix committed checkpoint (seed 42, buffer keys absent) still loads
-     through scripts/phase2_telemetry.load_run, falling back to the standard
+     through scripts/analyze_telemetry.load_run, falling back to the standard
      quantizer as documented.
 
 The smoke checkpoints for check 1 come from:
@@ -111,13 +111,13 @@ def main() -> int:
 
     # ---- 2. pre-fix checkpoint compatibility ----
     spec = importlib.util.spec_from_file_location(
-        "phase2_telemetry", os.path.join(REPO, "scripts", "phase2_telemetry.py"))
+        "analyze_telemetry", os.path.join(REPO, "scripts", "analyze_telemetry.py"))
     p2t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(p2t)
     model_old, ck_old, _cfg, _ds = p2t.load_run(args.old_run)
     has_prevq = any(k.endswith(".prev_q") for k in ck_old["state_dict"])
     print(f"pre-fix checkpoint ({os.path.relpath(args.old_run, REPO)}): loads via "
-          f"phase2_telemetry.load_run; checkpoint_has_prev_q={has_prevq} (expected False)")
+          f"analyze_telemetry.load_run; checkpoint_has_prev_q={has_prevq} (expected False)")
     if has_prevq:
         print("FAIL: expected the committed checkpoint to predate the fix",
               file=sys.stderr)

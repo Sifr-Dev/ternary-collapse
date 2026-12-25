@@ -1,5 +1,5 @@
 # Checks on the scoreboard statistics: the CI, the exact sign-flip test and the
-# verdict mapping are what every Phase 2 claim number passes through.
+# verdict mapping are what every claim number passes through.
 import importlib.util
 import itertools
 import os
@@ -8,7 +8,7 @@ import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location(
-    "phase2_aggregate", os.path.join(REPO, "scripts", "phase2_aggregate.py"))
+    "aggregate_receipts", os.path.join(REPO, "scripts", "aggregate_receipts.py"))
 agg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agg)
 

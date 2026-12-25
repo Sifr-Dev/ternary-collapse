@@ -281,7 +281,7 @@ def run_training(
     with open(run_dir / "config_resolved.json", "w", encoding="utf-8") as f:
         json.dump(resolved, f, indent=2)
 
-    # Phase 2 spectral snapshots: --snapshot-epochs "-1,8,20,40" saves the
+    # Spectral snapshots: --snapshot-epochs "-1,8,20,40" saves the
     # state at initialization (-1) and at the end of the named epochs.
     snap_set = set(int(e) for e in (snapshot_epochs or []))
     ckpt_seq_dir = run_dir / "checkpoints_seq"

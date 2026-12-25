@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the markdown tables of artifacts/phase2/kernels/README.md from the receipts.
+"""Render the markdown tables of artifacts/receipts/kernels/README.md from the receipts.
 
 Every figure in the tables is read from oracle.json, latency.json or
 crossover.json; nothing is typed in by hand, so the README cannot drift from
@@ -11,7 +11,7 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KDIR = os.path.join(ROOT, "artifacts", "phase2", "kernels")
+KDIR = os.path.join(ROOT, "artifacts", "receipts", "kernels")
 README = os.path.join(KDIR, "README.md")
 START, END = "<!-- TABLES:START -->", "<!-- TABLES:END -->"
 
@@ -189,13 +189,13 @@ def main():
     lat = load("latency.json")
     cross = load("crossover.json")
     body = []
-    body += ["### 7.1 Correctness gate", ""]
+    body += ["## Correctness gate", ""]
     body += oracle_table(oracle)
-    body += ["### 7.2 Linear layers", ""]
+    body += ["## Linear layers", ""]
     body += latency_table(lat, "matmul")
-    body += ["### 7.3 3x3 convolution", ""]
+    body += ["## 3x3 convolution", ""]
     body += latency_table(lat, "conv2d")
-    body += ["### 7.4 Codebook-deduplicated conv and the collapse crossover", ""]
+    body += ["## Codebook-deduplicated conv and the collapse crossover", ""]
     body += crossover_table(cross)
     with open(README) as f:
         text = f.read()

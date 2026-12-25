@@ -11,7 +11,7 @@
 #   5. eval-mode forward outputs are identical;
 #   6. a pre-fix checkpoint (buffer keys absent) still loads when exactly
 #      those keys are allowed missing, falling back to the standard
-#      quantizer (the documented legacy path used by phase2_telemetry.py).
+#      quantizer (the documented legacy path used by analyze_telemetry.py).
 import io
 
 import torch

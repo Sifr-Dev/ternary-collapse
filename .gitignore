@@ -9,7 +9,7 @@ __pycache__/
 .ipynb_checkpoints/
 
 # LaTeX build aux in paper/ (keep main.tex, references.bib, main.pdf,
-# figures/*.pdf, tables/*.tex, CITATIONS_AUDIT.md).
+# figures/*.pdf, tables/*.tex).
 paper/*.aux
 paper/*.log
 paper/*.out
@@ -19,5 +19,5 @@ paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
 
-# Phase 2 snapshot checkpoints saved for spectral trajectories
+# Snapshot checkpoints saved for spectral trajectories
 results/**/checkpoints_seq/*.pt
